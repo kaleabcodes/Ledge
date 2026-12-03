@@ -1,0 +1,119 @@
+#!/usr/bin/env -S gjs -m
+// Usage: main.js [--toggle | --open <card> | --settings | --quit]
+import Gdk from 'gi://Gdk?version=3.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import System from 'system';
+
+// Must run before GTK loads. Set here, not via GDK_BACKEND, so that apps we
+// launch do not inherit it.
+Gdk.set_allowed_backends('x11');
+const {default: Gtk} = await import('gi://Gtk?version=3.0');
+const {EdgeTab} = await import('./tab.js');
+const {island, notify, runAction} = await import('./actions.js');
+const {Card} = await import('./card.js');
+const {CARDS, checkServers, aiLive, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {APP_ID} = await import('./config.js');
+
+const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
+const openSettings = () => Gio.Subprocess.new(
+    ['gjs', '-m', GLib.build_filenamev([here, 'settings.js'])], Gio.SubprocessFlags.NONE);
+
+const app = new Gtk.Application({
+    application_id: APP_ID,
+    flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
+});
+let tab = null, card = null, serverDown = false, limitsMonitor = null;
+
+// Same icon again closes its card.
+function run(action) {
+    if (!Object.hasOwn(CARDS, action.type)) {
+        runAction(action);
+        return;
+    }
+    const same = card?.action.type === action.type;
+    card?.close();
+    if (same)
+        return;
+    const opened = new Card(action, {...tab.anchor, onClosed: () => {
+        if (card === opened)
+            card = null;
+    }});
+    card = opened;
+}
+
+// Most urgent first: a server that is down, the timer, then AI tokens today.
+let usage = null;
+const aiOn = () => tab.visible.some(a => a.type === 'ai');
+function updateLive() {
+    const ai = aiOn() ? aiLive(usage) : [];
+    const t = timerLive();
+    tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : ai.length ? ai : null);
+}
+async function pollUsage() {
+    if (aiOn())
+        usage = await aiUsage().catch(() => null);
+    updateLive();
+}
+
+const downNow = new Set();
+async function pollServers() {
+    const a = tab.visible.find(x => x.type === 'servers');
+    const list = a ? await checkServers(a.value) : [];
+    for (const s of list) {
+        if (!s.up && !downNow.has(s.url))
+            notify('Server down', `${s.url} (${s.info})`, 'activity');
+        if (s.up && downNow.has(s.url))
+            notify('Server is back', s.url, 'activity');
+        if (s.up)
+            downNow.delete(s.url);
+        else
+            downNow.add(s.url);
+    }
+    serverDown = list.some(s => !s.up);
+    updateLive();
+}
+
+app.connect('command-line', (_a, cmd) => {
+    const args = cmd.get_arguments();
+    if (args.includes('--quit')) {
+        app.quit();
+        return 0;
+    }
+    if (!tab) {
+        app.hold();
+        tab = new EdgeTab({run, onSettings: openSettings});
+        timer.onChange = updateLive;
+        island.announce = note => tab.announce(note);
+        // New percentages show at once, without rescanning the logs.
+        GLib.mkdir_with_parents(GLib.path_get_dirname(limitsPath), 0o700);
+        limitsMonitor = Gio.File.new_for_path(limitsPath).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        limitsMonitor.connect('changed', () => updateLive());
+        pollUsage();
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 300, () => {
+            pollUsage();
+            return GLib.SOURCE_CONTINUE;
+        });
+        tab.onReload = () => {
+            pollServers().catch(logError);
+            if (usage === null)
+                pollUsage();
+        };
+        tab.onReload();
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60, () => {
+            pollServers().catch(logError);
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+    if (args.includes('--toggle'))
+        tab.toggle();
+    // --open <type>: open a card directly, e.g. --open ai
+    const open = args.indexOf('--open');
+    const wanted = open > 0 && tab.config.actions.find(a => a.type === args[open + 1]);
+    if (wanted)
+        run(wanted);
+    if (args.includes('--settings'))
+        openSettings();
+    return 0;
+});
+await app.runAsync([System.programInvocationName, ...ARGV]);

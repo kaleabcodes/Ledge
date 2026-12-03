@@ -1,0 +1,312 @@
+#!/usr/bin/env -S gjs -m
+import Adw from 'gi://Adw?version=1';
+import Gdk from 'gi://Gdk?version=4.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=4.0';
+import {APP_ID, MAX_ACTIONS, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
+import {ICONS, paintIcon} from './icons.js';
+import {CY, W, draw, dialRadius, hit} from './draw.js';
+import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut} from './system.js';
+
+const config = loadConfig();
+const save = () => saveConfig(config);
+const actionTypes = Object.keys(TYPES).filter(k => !TYPES[k].card);
+
+// Bundled icon in the surrounding text colour.
+function iconWidget(name, size = 18) {
+    const area = new Gtk.DrawingArea({content_width: size + 6, content_height: size + 6,
+        halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER});
+    area.set_draw_func((w, cr, width, height) => {
+        const c = w.get_color();
+        paintIcon(cr, name, width / 2, height / 2, size, [c.red, c.green, c.blue], c.alpha);
+        cr.$dispose();
+    });
+    return area;
+}
+
+function iconButton(icon, tooltip, onClick, sensitive = true) {
+    const b = new Gtk.Button({child: iconWidget(icon), tooltip_text: tooltip, sensitive,
+        valign: Gtk.Align.CENTER, css_classes: ['flat']});
+    b.connect('clicked', onClick);
+    return b;
+}
+
+// A grid of toggle buttons where one is selected.
+function picker(title, values, current, makeButton, onPick) {
+    const group = new Adw.PreferencesGroup({title});
+    const flow = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 9,
+        min_children_per_line: 6, row_spacing: 6, column_spacing: 6});
+    let first = null;
+    for (const v of values) {
+        const b = makeButton(v);
+        if (first)
+            b.group = first;
+        first ??= b;
+        b.active = v === current;
+        b.connect('toggled', () => b.active && onPick(v));
+        flow.append(b);
+    }
+    group.add(flow);
+    return group;
+}
+
+function editAction(win, original, onSave) {
+    const a = {...original};
+    const card = TYPES[a.type].card;
+    const typeKeys = card ? [a.type] : actionTypes;
+    const dialog = new Adw.Dialog({title: original.name ? 'Edit action' : 'New action', content_width: 460, content_height: 520});
+    const page = new Adw.PreferencesPage();
+    const main = new Adw.PreferencesGroup();
+    const name = new Adw.EntryRow({title: 'Name', text: a.name});
+    const type = new Adw.ComboRow({title: 'Does', model: Gtk.StringList.new(typeKeys.map(k => TYPES[k].label)),
+        selected: typeKeys.indexOf(a.type), visible: !card});
+    const value = new Adw.EntryRow({text: a.value, use_markup: false});
+    const apps = Gio.AppInfo.get_all().filter(x => x.should_show())
+        .sort((x, y) => x.get_display_name().localeCompare(y.get_display_name()));
+    const app = new Adw.ComboRow({title: 'App', model: Gtk.StringList.new(apps.map(x => x.get_display_name())),
+        enable_search: true, expression: Gtk.PropertyExpression.new(Gtk.StringObject.$gtype, null, 'string')});
+    const found = apps.findIndex(x => x.get_id() === a.value);
+    app.selected = Math.max(0, found);
+    const browse = iconButton('folder-open', 'Choose folder', () => {
+        new Gtk.FileDialog({title: 'Choose folder'}).select_folder(win, null, (d, res) => {
+            try {
+                value.text = d.select_folder_finish(res).get_path() ?? '';
+            } catch {
+                // cancelled
+            }
+        });
+    });
+    value.add_suffix(browse);
+    const sync = () => {
+        const t = typeKeys[type.selected], label = TYPES[t].value;
+        app.visible = t === 'app';
+        value.visible = label !== null && t !== 'app';
+        value.title = label ?? '';
+        browse.visible = label === 'Folder';
+    };
+    type.connect('notify::selected', sync);
+    sync();
+    for (const row of [name, type, app, value])
+        main.add(row);
+    page.add(main);
+    page.add(picker('Icon', ICONS, a.icon, v => new Gtk.ToggleButton({child: iconWidget(v, 20),
+        tooltip_text: v.replaceAll('-', ' '), css_classes: ['flat']}), v => (a.icon = v)));
+
+    const ok = new Gtk.Button({label: 'Save', css_classes: ['suggested-action']});
+    ok.connect('clicked', () => {
+        a.type = typeKeys[type.selected];
+        a.value = a.type === 'app' ? apps[app.selected]?.get_id() ?? ''
+            : TYPES[a.type].value ? value.text.trim() : '';
+        a.name = name.text.trim() || (a.type === 'app' ? apps[app.selected]?.get_display_name() : null) ||
+            TYPES[a.type].label;
+        onSave(a);
+        dialog.close();
+    });
+    const header = new Adw.HeaderBar();
+    header.pack_end(ok);
+    const view = new Adw.ToolbarView({content: page});
+    view.add_top_bar(header);
+    dialog.child = view;
+    dialog.present(win);
+}
+
+function askShortcut(win, onPick) {
+    const dialog = new Adw.Dialog({title: 'Set shortcut', content_width: 360});
+    const view = new Adw.ToolbarView({content: new Adw.StatusPage({icon_name: 'input-keyboard-symbolic',
+        title: 'Press the keys', description: 'Esc cancels, Backspace removes the shortcut'})});
+    view.add_top_bar(new Adw.HeaderBar());
+    dialog.child = view;
+    dialog.focusable = true;
+    const keys = new Gtk.EventControllerKey({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+    keys.connect('key-pressed', (_c, key, _code, state) => {
+        const mods = state & Gtk.accelerator_get_default_mod_mask();
+        if (!mods && key === Gdk.KEY_Escape) {
+            dialog.close();
+        } else if (!mods && key === Gdk.KEY_BackSpace) {
+            onPick('');
+            dialog.close();
+        } else if (mods & ~Gdk.ModifierType.SHIFT_MASK && Gtk.accelerator_valid(key, mods)) {
+            onPick(Gtk.accelerator_name(Gdk.keyval_to_lower(key), mods));
+            dialog.close();
+        }
+        return true;
+    });
+    dialog.add_controller(keys);
+    // Let combinations that GNOME normally takes reach this window.
+    const surface = win.get_surface();
+    surface.inhibit_system_shortcuts(null);
+    dialog.connect('closed', () => surface.restore_system_shortcuts());
+    dialog.present(win);
+    dialog.grab_focus();
+}
+
+export function buildWindow(app) {
+    const css = new Gtk.CssProvider();
+    css.load_from_string('.preview { background: alpha(currentColor, .06); border-radius: 18px; }');
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+    const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 520, default_height: 720});
+    const page = new Adw.PreferencesPage();
+
+    // Live preview of the dial: click an icon to edit it.
+    const preview = new Gtk.DrawingArea({css_classes: ['preview'], overflow: Gtk.Overflow.HIDDEN});
+    const look_ = {hovered: null};
+    const previewState = () => ({...look_, side: loadState().side, open: 1, count: shown().length,
+        light: config.theme === 'system' ? !Adw.StyleManager.get_default().dark : config.theme === 'light'});
+    // The dial is drawn in its own W x 2*CY space, flush with the preview's side.
+    const k = () => SIZES[config.size];
+    const offset = () => [loadState().side === 'left' ? 0 : preview.get_width() - W * k(), preview.get_height() / 2 - CY * k()];
+    preview.set_draw_func((_w, cr) => {
+        cr.translate(...offset());
+        cr.scale(k(), k());
+        draw(cr, previewState(), shown());
+        cr.$dispose();
+    });
+    const at = (x, y) => {
+        const [ox, oy] = offset();
+        return hit((x - ox) / k(), (y - oy) / k(), previewState());
+    };
+    const motion = new Gtk.EventControllerMotion();
+    const setHover = h => {
+        if (h === 'main' || h === look_.hovered)
+            return;
+        look_.hovered = h;
+        preview.queue_draw();
+    };
+    motion.connect('motion', (_c, x, y) => setHover(at(x, y)));
+    motion.connect('leave', () => setHover(null));
+    preview.add_controller(motion);
+    const press = new Gtk.GestureClick();
+    press.connect('released', (_g, _n, x, y) => {
+        const a = shown()[at(x, y)];
+        if (a)
+            edit(a);
+    });
+    preview.add_controller(press);
+    const top = new Adw.PreferencesGroup();
+    top.add(preview);
+    page.add(top);
+
+    // Actions
+    const shown = () => config.actions.filter(a => a.enabled);
+    const onTab = new Adw.PreferencesGroup({title: 'On your dial', description: `Up to ${MAX_ACTIONS}, from top to bottom`});
+    const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
+    const edit = a => editAction(win, a, n => { config.actions[config.actions.indexOf(a)] = n; changed(); });
+    onTab.header_suffix = iconButton('plus', 'Add your own action', () =>
+        editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, a => {
+            config.actions.unshift({...a, enabled: shown().length < MAX_ACTIONS});
+            changed();
+        }));
+    let rows = [];
+    const makeRow = (a, i, list) => {
+        const row = new Adw.ActionRow({title: a.name, subtitle: TYPES[a.type].label, use_markup: false,
+            subtitle_lines: 1, activatable: true, tooltip_text: a.value || null});
+        row.add_prefix(iconWidget(a.icon, 20));
+        if (a.enabled) {
+            const swap = other => () => {
+                const [x, y] = [config.actions.indexOf(a), config.actions.indexOf(other)];
+                [config.actions[x], config.actions[y]] = [other, a];
+                changed();
+            };
+            row.add_suffix(iconButton('chevron-up', 'Move up', swap(list[i - 1]), i > 0));
+            row.add_suffix(iconButton('chevron-down', 'Move down', swap(list[i + 1]), i < list.length - 1));
+        } else if (!TYPES[a.type].card) {
+            row.add_suffix(iconButton('trash', 'Delete', () => { config.actions.splice(config.actions.indexOf(a), 1); changed(); }));
+        }
+        const full = !a.enabled && shown().length >= MAX_ACTIONS;
+        const on = new Gtk.Switch({active: a.enabled, valign: Gtk.Align.CENTER, sensitive: !full,
+            tooltip_text: full ? 'Turn another one off first' : 'Show on the dial'});
+        on.connect('notify::active', () => {
+            a.enabled = on.active;
+            // Rebuild after the click has finished: this row gets replaced.
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { changed(); return GLib.SOURCE_REMOVE; });
+        });
+        row.add_suffix(on);
+        row.connect('activated', () => edit(a));
+        return row;
+    };
+    const changed = () => { save(); refresh(); };
+    const refresh = () => {
+        rows.forEach(([g, r]) => g.remove(r));
+        const off = config.actions.filter(a => !a.enabled);
+        rows = [...shown().map((a, i, l) => [onTab, makeRow(a, i, l)]), ...off.map((a, i, l) => [more, makeRow(a, i, l)])];
+        rows.forEach(([g, r]) => g.add(r));
+        more.visible = off.length > 0;
+        look_.hovered = null;
+        preview.set_content_height(Math.round(2 * (dialRadius(shown().length) + 30) * k()));
+        preview.queue_draw();
+    };
+    refresh();
+    page.add(onTab);
+
+    // Behaviour
+    const look = new Adw.PreferencesGroup({title: 'Behavior'});
+    const combo = (title, labels, selected, onPick) => {
+        const row = new Adw.ComboRow({title, model: Gtk.StringList.new(labels), selected});
+        row.connect('notify::selected', () => onPick(row.selected));
+        look.add(row);
+    };
+    const toggle = (title, subtitle, active, onChange) => {
+        const row = new Adw.SwitchRow({title, subtitle, active});
+        row.connect('notify::active', () => onChange(row.active));
+        look.add(row);
+    };
+    combo('Screen side', ['Left', 'Right'], loadState().side === 'left' ? 0 : 1,
+        i => { saveState({...loadState(), side: i ? 'right' : 'left'}); preview.queue_draw(); });
+    const sizes = Object.keys(SIZES);
+    combo('Size', ['Small', 'Medium', 'Large'], sizes.indexOf(config.size),
+        i => { config.size = sizes[i]; save(); refresh(); });
+    combo('Theme', ['Follow system', 'Dark', 'White'], THEMES.indexOf(config.theme),
+        i => { config.theme = THEMES[i]; save(); preview.queue_draw(); });
+    combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
+        i => { config.openOn = i ? 'hover' : 'click'; save(); });
+    toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
+    toggle('Start at login', '', getAutostart(), setAutostart);
+    const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
+    const showShortcut = () => {
+        const [ok, key, mods] = Gtk.accelerator_parse(getShortcut());
+        shortcut.subtitle = ok && key ? Gtk.accelerator_get_label(key, mods) : 'Not set';
+    };
+    shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
+    shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+    showShortcut();
+    look.add(shortcut);
+    page.add(look);
+    page.add(more);
+
+    const quit = new Adw.PreferencesGroup();
+    const row = new Adw.ButtonRow({title: 'Quit Quick Access', css_classes: ['destructive-action']});
+    row.connect('activated', () => {
+        Gio.Subprocess.new(GLib.shell_parse_argv(`${COMMAND} --quit`)[1], Gio.SubprocessFlags.NONE);
+        win.close();
+    });
+    quit.add(row);
+    page.add(quit);
+
+    const view = new Adw.ToolbarView({content: page});
+    view.add_top_bar(new Adw.HeaderBar());
+    win.content = view;
+    return {win, editAction};
+}
+
+const app = new Adw.Application({application_id: `${APP_ID}.Settings`});
+app.connect('activate', () => {
+    const win = app.active_window ?? buildWindow(app).win;
+    win.present();
+    // Test hook: render the window to a PNG and exit.
+    const shot = GLib.getenv('QUICK_ACCESS_SHOT');
+    if (shot) {
+        if (GLib.getenv('QUICK_ACCESS_SHOT_EDIT'))
+            editAction(win, config.actions[1], () => {});
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
+            const p = new Gtk.WidgetPaintable({widget: win});
+            const s = Gtk.Snapshot.new();
+            p.snapshot(s, win.get_width(), win.get_height());
+            win.get_renderer().render_texture(s.to_node(), null).save_to_png(shot);
+            app.quit();
+            return false;
+        });
+    }
+});
+app.run([]);
