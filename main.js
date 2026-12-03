@@ -15,7 +15,7 @@ const {Card} = await import('./card.js');
 const {CARDS, ai, checkServers, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
-const {APP_ID} = await import('./config.js');
+const {APP_ID, loadState, saveState} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = () => Gio.Subprocess.new(
@@ -56,7 +56,7 @@ function checkLimits() {
     }
 }
 function updateLive() {
-    const tools = aiOn() ? aiLive(usage) : [];
+    const tools = aiOn() ? aiLive(usage, tab.pins) : [];
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : tools.length ? tools : null);
 }
@@ -69,6 +69,14 @@ async function pollUsage() {
 }
 
 let panel = null;
+const pinned = () => aiLive(usage, tab.pins).map(t => t.icon);
+// The first choice starts from what the island shows by itself.
+function togglePin(id) {
+    const now = tab.pins ?? pinned();
+    tab.pins = now.includes(id) ? now.filter(k => k !== id) : [...now, id];
+    saveState({...loadState(), pins: tab.pins});
+    updateLive();
+}
 const clipboardOn = () => tab.config.clipboard;
 const history = new ClipboardHistory({enabled: clipboardOn, onChange: () => panel?.refresh()});
 function togglePanel() {
@@ -79,7 +87,7 @@ function togglePanel() {
     card?.close();
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
-        aiRows: () => aiRows(usage),
+        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live?.length,
         onSettings: openSettings,
         onClosed: () => {
             panel = null;

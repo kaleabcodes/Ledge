@@ -11,6 +11,7 @@ import Cairo from 'cairo';
 import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
 import {CARDS} from './cards.js';
+import {MAX_PINS} from './config.js';
 import {drawPanel, PANEL_SHOULDER} from './draw.js';
 import {notify, openUri} from './actions.js';
 
@@ -31,9 +32,10 @@ const vbox = (spacing = 0) => new Gtk.Box({orientation: Gtk.Orientation.VERTICAL
 let lastView = null; // type of the tab that was open
 
 export class Panel {
-    // actions: what is switched on. aiRows(): the AI tools in use.
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, history, clipboardOn, run, onSettings, onClosed}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, history, clipboardOn, run, onSettings, onClosed});
+    // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the
+    // closed island. items: how many live items that island shows.
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, pinned, togglePin, items, history, clipboardOn, run, onSettings, onClosed}) {
+        Object.assign(this, {side, scale, light, actions, aiRows, pinned, togglePin, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
         this.tabs = [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
             ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
@@ -62,7 +64,7 @@ export class Panel {
         win.connect('draw', (_w, cr) => {
             const shape = onTop ? {centre: full / 2, depth: this.depth, length: width}
                 : {centre: this.top + this.depth / 2, depth: width, length: this.depth};
-            drawPanel(cr, {side, from: this.box.from, edge: full, ...shape, t: this.t, scale, light});
+            drawPanel(cr, {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale, light});
             return false; // then the widgets
         });
 
@@ -326,9 +328,10 @@ export class Panel {
         this.card = new Card(action, {startTab, inside: {win: this.win, box: this.area, height: VIEW_H}});
     }
 
-    // One row per AI tool; a click shows its limits and the last 7 days.
+    // One row per AI tool; a click shows its limits and the last 7 days. The pin puts it on
+    // the closed island.
     _tools() {
-        const rows = this.aiRows();
+        const rows = this.aiRows(), pins = new Map();
         if (!rows.length)
             this._say('No AI use found yet.');
         for (const r of rows) {
@@ -351,8 +354,28 @@ export class Panel {
                 this.area.show_all();
                 this.view.button.grab_focus();
             });
-            this.area.add(b);
+            const pin = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER}), 'tool-icon', 'pin');
+            pin.add(iconWidget('pin', 16));
+            pin.connect('clicked', () => {
+                this.togglePin(r.icon);
+                update();
+            });
+            pins.set(r.icon, pin);
+            const row = new Gtk.Box({spacing: 2});
+            row.pack_start(b, true, true, 0);
+            row.add(pin);
+            this.area.add(row);
         }
+        const update = () => {
+            const now = this.pinned();
+            for (const [id, pin] of pins) {
+                const on = now.includes(id), full = !on && now.length >= MAX_PINS;
+                pin.get_style_context()[on ? 'add_class' : 'remove_class']('on');
+                pin.sensitive = !full;
+                pin.tooltip_text = on ? 'Unpin from the island' : full ? `The island shows up to ${MAX_PINS}. Unpin one first` : 'Pin to the island';
+            }
+        };
+        update();
     }
 
     _use(action) {

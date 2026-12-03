@@ -2,7 +2,7 @@
 // {sections: [{title, rows: [{title, sub, value, bar, run, buttons}]}], blocks: [{icon, title, stats, chart, note}], note}
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {CONFIG_DIR, PROVIDERS} from './config.js';
+import {CONFIG_DIR, MAX_PINS, PROVIDERS} from './config.js';
 import {KINDS, listOwners, parseSockets} from './ports.js';
 import {folder, island, notify, openEditor, openTerminal, openUri} from './actions.js';
 
@@ -323,11 +323,13 @@ export function aiRows(usage) {
             tip: [PROVIDERS[k], ...list.map(l => `${l.title}: ${Math.round(l.used)}%`), tokens].filter(Boolean).join('\n')};
     }).filter(Boolean);
 }
-// For the island: the two tools nearest to a limit, in their usual order.
-export function aiLive(usage) {
+// For the island, in their usual order: the pinned tools, or the two nearest to a limit when
+// nothing was chosen yet (pins null).
+export function aiLive(usage, pins = null) {
     const rows = aiRows(usage).filter(r => r.used !== undefined || r.value !== '0');
-    const two = rows.toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 2);
-    return rows.filter(r => two.includes(r)).map(r => ({icon: r.icon, text: r.value,
+    const shown = pins ? rows.filter(r => pins.includes(r.icon)).slice(0, MAX_PINS)
+        : rows.toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 2);
+    return rows.filter(r => shown.includes(r)).map(r => ({icon: r.icon, text: r.value,
         ...r.used === undefined ? {} : {progress: r.used / 100}}));
 }
 export {aiUsage, limitsPath};

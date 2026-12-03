@@ -63,6 +63,17 @@ export class EdgeTab {
         for (const s of ['monitors-changed', 'size-changed'])
             this.win.get_screen().connect(s, () => this.place());
 
+        // X11 does not tell when the work area changes. At login the app can start before
+        // GNOME's top bar has reserved its space.
+        this._areaId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
+            if (!Gdk.Display.get_default().get_n_monitors())
+                return GLib.SOURCE_CONTINUE; // none for a moment
+            const a = this._area(), old = this._lastArea;
+            if (a.x !== old.x || a.y !== old.y || a.width !== old.width || a.height !== old.height)
+                this.place();
+            return GLib.SOURCE_CONTINUE;
+        });
+
         this.place();
         this.win.show_all();
         this._updateInput();
@@ -75,9 +86,10 @@ export class EdgeTab {
         return this.config.actions.filter(a => a.enabled);
     }
 
-    // What the closed island shows: a list of {icon, text, progress}, or null for the plain icon.
+    // What the closed island shows: up to four {icon, text, progress}, or null for the plain icon.
     setLive(live) {
         this.live = live;
+        this._updateInput(); // more items make it longer
         this.win.queue_draw();
     }
 
@@ -164,6 +176,7 @@ export class EdgeTab {
         const oldSize = this.k;
         this.config = loadConfig();
         const s = loadState();
+        this.pins = s.pins;
         if (!this.dragging && (s.side !== this.side || s.rel !== this.rel || oldSize !== this.k)) {
             Object.assign(this, s);
             this.place();
@@ -178,6 +191,7 @@ export class EdgeTab {
 
     destroy() {
         this._monitor.cancel();
+        GLib.source_remove(this._areaId);
         this._stop('move'); this._stop('hide'); this._stop('near'); this._stop('message');
         if (this._messageId)
             GLib.source_remove(this._messageId);
@@ -304,7 +318,8 @@ export class EdgeTab {
             return;
         this._stop('move');
         this._resize();
-        this._move(...this._target(this._area()));
+        this._lastArea = this._area();
+        this._move(...this._target(this._lastArea));
         this._placed = true;
         if (this.win.get_realized())
             this._updateInput();
@@ -326,7 +341,7 @@ export class EdgeTab {
         this._move(hx - x * this.k, hy - y * this.k);
         const [fx, fy] = [this.x, this.y], [tx, ty] = this._target(a);
         this._updateInput();
-        saveState({side: this.side, rel: this.rel});
+        saveState({...loadState(), side: this.side, rel: this.rel});
         this._animate('move', SNAP_MS, t => this._move(fx + (tx - fx) * t, fy + (ty - fy) * t));
         this.win.queue_draw();
     }

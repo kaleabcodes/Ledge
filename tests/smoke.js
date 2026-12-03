@@ -26,7 +26,8 @@ const claude = {icon: 'claude', text: '80%', progress: 0.8}, codex = {icon: 'cod
 const note = {icon: 'activity', title: 'Server down', text: 'https://a-very-long-address.example.com/x'};
 for (const side of ['left', 'right', 'top']) {
     for (const [name, s] of Object.entries({closed: {}, one: {live: [{icon: 'timer', text: '18 min', progress: 0.3}]},
-        live: {live: [claude, codex], light: true}, message: {message: 1, note}, drag: {dragging: true}, hide: {hide: 1}})) {
+        live: {live: [claude, codex], light: true}, four: {live: [claude, codex, {...claude, icon: 'antigravity', text: '100%'}, {...codex, icon: 'cursor', text: '100%'}]},
+        message: {message: 1, note}, drag: {dragging: true}, hide: {hide: 1}})) {
         const surf = new Cairo.ImageSurface(Cairo.Format.ARGB32, ...windowSize(side));
         const cr = new Cairo.Context(surf);
         draw(cr, {side, ...s});
@@ -94,6 +95,11 @@ for (const side of ['left', 'right', 'top']) {
     check('bad config is cleaned', t.visible.length === 1);
     saveConfig({size: 'small', actions: Array(9).fill({type: 'url', value: 'x'})}); await wait(300);
     check('at most 6 switched on', t.visible.length === 6);
+    saveState({...loadState(), pins: ['cursor', 'bogus']}); await wait(300);
+    check('pins are read, unknown ones dropped', t.pins?.join() === 'cursor');
+    drag(700, a.y + 60); await wait(450);
+    check('dragging keeps the pins', loadState().pins?.join() === 'cursor');
+    saveState({side: 'right', rel: 0.5}); await wait(400);
     t.announce({icon: 'zap', title: 'Hi', text: ''}); await wait(600);
     check('message stretches the island', t.message === 1);
     await wait(3500);

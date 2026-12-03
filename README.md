@@ -23,7 +23,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ### Panel and clipboard history
 
-On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days. Just type to search features, projects, ports and copies. In the clipboard, click an item to copy it and right-click for notes, pin, open and delete.
+On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days, or its pin to keep it on the closed island (up to 4). Until you choose, the island shows the two nearest to a limit. Just type to search features, projects, ports and copies. In the clipboard, click an item to copy it and right-click for notes, pin, open and delete.
 
 History records only while "Clipboard history" is on in Settings. It stays in memory (50 items, 10 of them images) and is gone when the app quits. Pinned items are saved unencrypted in `~/.config/quick-access/data`, readable only by you. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
 

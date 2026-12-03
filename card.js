@@ -63,6 +63,9 @@ const css = (paper, ink, red) => `
 .qa.panel button.tool-icon { min-width: 32px; min-height: 32px; border-radius: 16px; }
 .qa.panel .area { padding: 8px 0 0; }
 .qa.panel .area entry { margin: 0 0 4px; }
+.qa.panel button.pin { opacity: .4; }
+.qa.panel button.pin:hover, .qa.panel button.pin:focus { opacity: 1; }
+.qa.panel button.pin.on { opacity: 1; background: rgba(${ink},.14); }
 .qa.panel button.ai { padding: 8px 10px; border-radius: 12px; color: rgb(${ink}); }
 .qa.panel button.ai:hover, .qa.panel button.ai:focus { background: rgba(${ink},.07); }
 .qa.panel button.ai .figure { font-size: 17px; font-weight: 600; font-feature-settings: "tnum"; }

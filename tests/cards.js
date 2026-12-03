@@ -55,3 +55,4 @@ const u = {codex: {days: day(5), limit: {used: 67, resets: soon, time: 1}}, anti
 const rowsAi = aiRows(u).filter(r => r.icon !== 'claude');
 check('one ring entry per tool in use', rowsAi.map(r => `${r.icon} ${r.value} ${r.caption} ${r.rings.length}`).join() === 'codex 67% week 1,antigravity 75% week 2,opencode 1k today 0');
 check('island shows at most two', aiLive(u).length === 2);
+check('island shows the pinned ones', aiLive(u, ['opencode', 'antigravity']).map(t => t.icon).join() === 'antigravity,opencode' && aiLive(u, []).length === 0);

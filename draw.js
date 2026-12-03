@@ -10,13 +10,19 @@ const SIDE_SHAPES = {closed: [44, 116, 22, SHOULDER], hidden: [PEEK, 84, 6, 10],
 // On top everything lies down: shallow and wide.
 const TOP_SHAPES = {closed: [40, 160, 20, 20], hidden: [PEEK, 110, 6, 10], message: [72, 280, 30, SHOULDER]};
 const shapesFor = side => side === 'top' ? TOP_SHAPES : SIDE_SHAPES;
+const MOST = 4, STEP = 54; // live items, and how far apart they are on the sides
+// The closed island has room for two live items and grows for more.
+function closedShape(side, items = 0) {
+    const [depth, length, ...rest] = shapesFor(side).closed;
+    return [depth, length + Math.max(0, items - 2) * (side === 'top' ? 84 : STEP), ...rest];
+}
 const SHADOW = 14;
 export const W = 264; // room for a message
-export const CY = 180; // centre of the island and of the window
+export const CY = 206; // centre of the island and of the window
 export const H = 2 * CY;
 export const DRAG_X = W - 27; // the circle while dragging
 // Closest the centre may get to a corner, so the island (and a message on top) fits.
-export const edgeMargin = side => (side === 'top' ? TOP_SHAPES.message[1] : SIDE_SHAPES.closed[1]) / 2 + SHOULDER;
+export const edgeMargin = side => closedShape(side, MOST)[1] / 2 + SHOULDER;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = t => Math.max(0, Math.min(1, t));
@@ -29,17 +35,17 @@ export const toWindow = (side, x, y) => side === 'top' ? [y, W - x] : side === '
 export const hubSpot = side => toWindow(side, DRAG_X, CY);
 
 // The island's shape: [depth, length, corner, shoulder].
-function islandShape({side, hide = 0, message = 0, near = 0}) {
+function islandShape({side, live, hide = 0, message = 0, near = 0}) {
     const mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k));
     const shapes = shapesFor(side);
-    const closed = mix(shapes.closed, shapes.hidden, hide);
+    const closed = mix(closedShape(side, live?.length), shapes.hidden, hide);
     closed[0] += 5 * near * (1 - hide);
     return mix(closed, shapes.message, message);
 }
 
 // Area that receives the mouse; everything else is click-through.
-export function inputRect({side, hidden}) {
-    const {closed} = shapesFor(side), w = hidden ? PEEK : closed[0], half = closed[1] / 2;
+export function inputRect({side, live, hidden}) {
+    const closed = closedShape(side, live?.length), w = hidden ? PEEK : closed[0], half = closed[1] / 2;
     return side === 'top' ? {x: CY - half, y: 0, width: 2 * half, height: w}
         : {x: side === 'left' ? 0 : W - w, y: CY - half, width: w, height: 2 * half};
 }
@@ -159,14 +165,14 @@ function toEdge(cr, side, centre, edge = W) {
 }
 
 // The panel: the closed island (t 0, around `from`) grown to its full size (t 1, around
-// `centre`). Both are positions along the edge.
+// `centre`). items: how many live items the closed one shows. Both are positions along the edge.
 export const PANEL_SHOULDER = SHOULDER;
-export function drawPanel(cr, {side, centre, from = centre, edge, depth, length, t, scale, light}) {
+export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, length, t, scale, light}) {
     cr.save();
     cr.setOperator(0); // CLEAR
     cr.paint();
     cr.setOperator(2); // OVER
-    const shape = shapesFor(side).closed.map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
+    const shape = closedShape(side, items).map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
     surface(cr, light ? LIGHT : DARK, 1, g => {
         cr.save();
         toEdge(cr, side, lerp(from, centre, t), edge);
@@ -246,7 +252,7 @@ export function drawPanelPreview(cr, s, actions) {
 }
 
 // s: {side, hide, near, dragging, light, live, message, note}
-// live: up to two {icon, text, progress}, shown while closed. note: {icon, title, text}, with
+// live: up to four {icon, text, progress}, shown while closed. note: {icon, title, text}, with
 // message 0..1 = how far the island has stretched to show it.
 export function draw(cr, s) {
     cr.setOperator(0); // CLEAR
@@ -280,7 +286,7 @@ export function draw(cr, s) {
         } else if (s.live) {
             s.live.forEach((item, i) => {
                 const one = s.live.length === 1, rr = one ? 17 : 14;
-                const y = one ? CY - 14 : CY - 39 + i * 54;
+                const y = one ? CY - 14 : CY - 12 + (i - (s.live.length - 1) / 2) * STEP;
                 liveIcon(cr, item, x, y, rr, one ? 18 : 14, one ? 22 : 18, theme, idle);
                 const str = fit(cr, item.text, 12, true, SIDE_SHAPES.closed[0] - 6);
                 const e = text(cr, str, 12, true);

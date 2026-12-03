@@ -38,6 +38,8 @@ export const TYPES = {
 // AI tools whose use can be shown.
 export const PROVIDERS = {claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', copilot: 'Copilot', opencode: 'OpenCode'};
 
+export const MAX_PINS = 4; // AI tools on the closed island
+
 export const SIZES = {small: 1, medium: 1.2, large: 1.4};
 export const SIDES = ['left', 'right', 'top'];
 export const THEMES = ['system', 'dark', 'light'];
@@ -129,12 +131,14 @@ export function loadConfig() {
 }
 export const saveConfig = c => write('config.json', c);
 
-// state.json: position, written by dragging and by settings.
+// state.json: position, written by dragging and by settings, and the AI tools pinned to
+// the island (null: not chosen yet).
 export function loadState() {
     const s = read('state.json');
     return {
         side: SIDES.includes(s.side) ? s.side : 'right',
         rel: Number.isFinite(s.rel) ? Math.max(0, Math.min(1, s.rel)) : 0.6,
+        pins: Array.isArray(s.pins) ? s.pins.filter(k => Object.hasOwn(PROVIDERS, k)) : null,
     };
 }
 export const saveState = s => write('state.json', s);
