@@ -23,7 +23,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ### Panel and clipboard history
 
-On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days, or its pin to keep it on the closed island (up to 4). Until you choose, the island shows the two nearest to a limit. Just type to search features, projects, ports and copies. In the clipboard, click an item to copy it and right-click for notes, pin, open and delete.
+On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days, or its pin to keep it on the closed island (up to 4). Until you choose, the island shows the two nearest to a limit. Just type to search features, projects, ports and copies. Use ↑ and ↓ to select a search result and Enter to open it. In the clipboard, click an item to copy it or use its menu for notes, pin, open and delete. **Clear all unpinned…** shows how many items it will remove across every clipboard category.
 
 History records only while "Clipboard history" is on in Settings. It stays in memory (50 items, 10 of them images) and is gone when the app quits. Pinned items are saved unencrypted in `~/.config/quick-access/data`, readable only by you. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
 
@@ -40,6 +40,8 @@ History records only while "Clipboard history" is on in Settings. It stays in me
 | `settings.js`, `system.js` | Settings app (GTK 4, libadwaita), start at login, keyboard shortcut |
 | `usage.js` | Counts Claude Code and Codex tokens from local logs |
 | `claude-statusline.sh` | Optional: saves Claude plan limit percentages |
+
+In Settings, reorder feature tabs and quick actions within their groups. When all six slots are used, choose an item to replace. Set a keyboard shortcut near the panel preview. Projects open in your selected project editor, with separate controls for opening a terminal or both.
 
 ### AI providers
 
@@ -62,7 +64,11 @@ Claude Code gives its limit percentages only to its status line command. Turn on
 ```bash
 mkdir -p /tmp/qa/config
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config gjs -m tests/smoke.js /tmp/qa
-QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js
+gjs -m tests/cards.js
+QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) xvfb-run -a gjs -m tests/panel.js
+dbus-run-session -- xvfb-run -a sh tests/cli.sh
+# Optional checks against installed tools and signed-in services
+QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
 QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
 packaging/build-deb.sh   # writes dist/quick-access_0.1.0_all.deb

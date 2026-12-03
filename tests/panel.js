@@ -1,0 +1,73 @@
+// Run with an empty QUICK_ACCESS_CONFIG_DIR on a virtual X display.
+import Gtk from 'gi://Gtk?version=3.0';
+import GLib from 'gi://GLib';
+import {Panel} from '../panel.js';
+import {CARDS} from '../cards.js';
+import {ClipboardHistory} from '../clipboard.js';
+import {loadConfig} from '../config.js';
+
+if (!GLib.getenv('QUICK_ACCESS_CONFIG_DIR'))
+    throw new Error('Set QUICK_ACCESS_CONFIG_DIR to an empty directory');
+Gtk.init(null);
+const check = (ok, message) => { if (!ok) throw new Error(message); print('ok', message); };
+const wait = () => new Promise(resolve => GLib.timeout_add(0, 40, () => { resolve(); return false; }));
+function widgets(root) {
+    return [root, ...(root.get_children?.() ?? []).flatMap(widgets)];
+}
+const button = name => widgets(p.area).find(w => w instanceof Gtk.Button && w.label === name);
+const labels = () => widgets(p.area).filter(w => w instanceof Gtk.Label).map(w => w.label);
+let state = 'loading', rows = [], providerPage;
+const history = new ClipboardHistory({enabled: () => true, onChange: () => p.refresh()});
+const p = new Panel({area: {x: 0, y: 0, width: 1280, height: 800}, side: 'right', scale: 1, centerX: 1200,
+    centerY: 400, light: false, actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => rows,
+    usageState: () => state, pinned: () => [], togglePin() {}, history, clipboardOn: true,
+    onSettings: section => { providerPage = section; }, onClosed() {}});
+const show = id => p._show(p.tabs.find(t => t.id === id));
+CARDS.projects = async () => ({sections: []});
+CARDS.ai = async () => ({blocks: []});
+check(labels().includes('Checking usage…'), 'AI scan has a loading state');
+state = 'ready';
+p.refresh();
+check(button('Configure AI providers') && button('Open Projects'), 'empty AI view offers two ways forward');
+button('Open Projects').clicked();
+check(p.view.id === 'projects', 'Projects opens inside the panel');
+show('ai');
+rows = [{icon: 'codex', title: 'Codex', value: '3%', caption: 'week'}];
+p.refresh();
+p.focusTargets.get('codex').clicked();
+button('‹  All providers').clicked();
+check(!p.tool && p.win.get_focus() === p.focusTargets.get('codex'), 'Back restores provider focus');
+history.add({type: 'text', text: '5432 copy'});
+const copy = history.items[0];
+let portsReady;
+const portData = {sections: [{tab: 'db', title: 'Databases', rows: [{id: 'db1', title: 'Database', tile: 'database', ports: [{port: 5432, tip: 'Port 5432', run: null}]}]}]};
+CARDS.ports = () => new Promise(resolve => { portsReady = () => resolve(portData); });
+p._startSearch('5432');
+check(p.selectedKey === copy.id && labels().some(s => s.includes('Searching')), 'clipboard result is selectable while ports load');
+portsReady();
+await wait();
+check(p.results.length === 2 && p.selectedKey === copy.id, 'late port match preserves selection');
+CARDS.ports = async () => portData;
+p._selectResult(0);
+p.search.emit('activate');
+await wait();
+check(p.view.id === 'ports' && p.win.get_focus()?.get_style_context().has_class('selected'), 'Enter reveals the matching port row');
+show('clipboard');
+p.focusTargets.get(copy.id).grab_focus();
+history.add({type: 'link', text: 'https://example.test'});
+check(p.win.get_focus() === p.focusTargets.get(copy.id), 'new copy preserves focused clipboard row');
+p.filter = 'link';
+show('clipboard');
+button('Clear all unpinned…').clicked();
+check(labels().some(s => s.includes('2 unpinned items across all')), 'clear confirmation counts every category');
+button('Cancel').clicked();
+check(history.items.length === 2, 'cancel keeps history');
+button('Clear all unpinned…').clicked();
+history.add({type: 'text', text: 'arrived after confirmation'});
+button('Clear all unpinned').clicked();
+check(history.items.length === 1 && history.items[0].text.startsWith('arrived'), 'confirm only clears the reviewed items');
+rows = [];
+show('ai');
+button('Configure AI providers').clicked();
+check(providerPage === 'providers', 'configuration action requests provider settings');
+p.destroy();

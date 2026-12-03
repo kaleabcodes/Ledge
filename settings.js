@@ -4,7 +4,7 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import {APP_ID, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
+import {APP_ID, EDITORS, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
 import {drawPanelPreview, hitPreview, previewHeight} from './draw.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
@@ -52,7 +52,7 @@ function picker(title, values, current, makeButton, onPick) {
     return group;
 }
 
-function editAction(win, original, onSave) {
+function editAction(win, original, onSave, replacements = []) {
     const a = {...original};
     const card = TYPES[a.type].card;
     const typeKeys = card ? [a.type] : actionTypes;
@@ -79,29 +79,53 @@ function editAction(win, original, onSave) {
         });
     });
     value.add_suffix(browse);
+    const ok = new Gtk.Button({label: 'Save', css_classes: ['suggested-action']});
+    const error = new Gtk.Label({xalign: 0, wrap: true, css_classes: ['error'], margin_start: 12, margin_end: 12});
+    const replace = new Adw.ComboRow({title: 'Replace in panel',
+        model: Gtk.StringList.new(['Choose an item…', ...replacements.map(a => a.name)])});
     const sync = () => {
         const t = typeKeys[type.selected], label = TYPES[t].value;
         app.visible = t === 'app';
         value.visible = label !== null && t !== 'app';
         value.title = label ?? '';
         browse.visible = label === 'Folder';
+        const v = value.text.trim();
+        let problem = '';
+        if (t === 'app' && !apps[app.selected])
+            problem = 'Choose an installed app.';
+        else if (label && t !== 'app' && !v)
+            problem = `Enter ${label.toLowerCase()}.`;
+        else if (t === 'port' && (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 65535))
+            problem = 'Enter a TCP port from 1 to 65535.';
+        else if (label === 'Folder' && !GLib.file_test(v.replace(/^~(?=\/|$)/, GLib.get_home_dir()), GLib.FileTest.IS_DIR))
+            problem = 'Choose an existing folder.';
+        else if (t === 'url' && /\s/.test(v))
+            problem = 'Enter a single link without spaces.';
+        error.label = problem;
+        error.visible = Boolean(problem);
+        ok.sensitive = !problem && (!replacements.length || replace.selected > 0);
     };
+    value.connect('notify::text', sync);
+    app.connect('notify::selected', sync);
+    replace.connect('notify::selected', sync);
     type.connect('notify::selected', sync);
     sync();
     for (const row of [name, type, app, value])
         main.add(row);
+    main.add(error);
+    if (replacements.length)
+        main.add(replace);
     page.add(main);
     page.add(picker('Icon', ICONS, a.icon, v => new Gtk.ToggleButton({child: iconWidget(v, 20),
         tooltip_text: v.replaceAll('-', ' '), css_classes: ['flat']}), v => (a.icon = v)));
 
-    const ok = new Gtk.Button({label: 'Save', css_classes: ['suggested-action']});
     ok.connect('clicked', () => {
         a.type = typeKeys[type.selected];
         a.value = a.type === 'app' ? apps[app.selected]?.get_id() ?? ''
             : TYPES[a.type].value ? value.text.trim() : '';
         a.name = name.text.trim() || (a.type === 'app' ? apps[app.selected]?.get_display_name() : null) ||
             TYPES[a.type].label;
-        onSave(a);
+        onSave(a, replacements[replace.selected - 1]);
         dialog.close();
     });
     const header = new Adw.HeaderBar();
@@ -205,14 +229,17 @@ switch:checked > slider { background: ${paper}; }`);
 
     // Actions
     const shown = () => config.actions.filter(a => a.enabled);
-    const onTab = new Adw.PreferencesGroup({title: 'In your panel', description: `Up to ${MAX_ACTIONS}, in this order`});
+    const onTab = new Adw.PreferencesGroup({title: 'Feature tabs'});
+    const quick = new Adw.PreferencesGroup({title: 'Quick actions'});
     const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
     const edit = a => editAction(win, a, n => { config.actions[config.actions.indexOf(a)] = n; changed(); });
-    onTab.header_suffix = iconButton('plus', 'Add your own action', () =>
-        editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, a => {
-            config.actions.unshift({...a, enabled: shown().length < MAX_ACTIONS});
+    quick.header_suffix = iconButton('plus', 'Add your own action', () =>
+        editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, (a, old) => {
+            if (old)
+                old.enabled = false;
+            config.actions.unshift({...a, enabled: true});
             changed();
-        }));
+        }, shown().length >= MAX_ACTIONS ? shown() : []));
     let rows = [];
     const makeRow = (a, i, list) => {
         const row = new Adw.ActionRow({title: a.name, subtitle: TYPES[a.type].label, use_markup: false,
@@ -230,14 +257,21 @@ switch:checked > slider { background: ${paper}; }`);
             row.add_suffix(iconButton('trash', 'Delete', () => { config.actions.splice(config.actions.indexOf(a), 1); changed(); }));
         }
         const full = !a.enabled && shown().length >= MAX_ACTIONS;
-        const on = new Gtk.Switch({active: a.enabled, valign: Gtk.Align.CENTER, sensitive: !full,
-            tooltip_text: full ? 'Turn another one off first' : 'Show in the panel'});
-        on.connect('notify::active', () => {
-            a.enabled = on.active;
-            // Rebuild after the click has finished: this row gets replaced.
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { changed(); return GLib.SOURCE_REMOVE; });
-        });
-        row.add_suffix(on);
+        if (full) {
+            row.add_suffix(iconButton('plus', 'Replace an item in the panel', () =>
+                editAction(win, a, (edited, old) => {
+                    old.enabled = false;
+                    config.actions[config.actions.indexOf(a)] = {...edited, enabled: true};
+                    changed();
+                }, shown())));
+        } else {
+            const on = new Gtk.Switch({active: a.enabled, valign: Gtk.Align.CENTER, tooltip_text: 'Show in the panel'});
+            on.connect('notify::active', () => {
+                a.enabled = on.active;
+                GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { changed(); return GLib.SOURCE_REMOVE; });
+            });
+            row.add_suffix(on);
+        }
         row.connect('activated', () => edit(a));
         return row;
     };
@@ -245,7 +279,11 @@ switch:checked > slider { background: ${paper}; }`);
     const refresh = () => {
         rows.forEach(([g, r]) => g.remove(r));
         const off = config.actions.filter(a => !a.enabled);
-        rows = [...shown().map((a, i, l) => [onTab, makeRow(a, i, l)]), ...off.map((a, i, l) => [more, makeRow(a, i, l)])];
+        const enabled = shown();
+        onTab.description = `${enabled.length} of ${MAX_ACTIONS} slots used`;
+        const inGroup = (group, list) => list.map((a, i) => [group, makeRow(a, i, list)]);
+        rows = [...inGroup(onTab, enabled.filter(a => TYPES[a.type].card)),
+            ...inGroup(quick, enabled.filter(a => !TYPES[a.type].card)), ...inGroup(more, off)];
         rows.forEach(([g, r]) => g.add(r));
         more.visible = off.length > 0;
         look_.hovered = null;
@@ -254,6 +292,8 @@ switch:checked > slider { background: ${paper}; }`);
     };
     refresh();
     page.add(onTab);
+    page.add(quick);
+    page.add(more);
 
     // Behaviour
     const look = new Adw.PreferencesGroup({title: 'Behavior'});
@@ -287,7 +327,7 @@ switch:checked > slider { background: ${paper}; }`);
     toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
         v => { config.clipboard = v; save(); preview.queue_draw(); });
     toggle('Start at login', '', getAutostart(), setAutostart);
-    const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
+    const shortcut = new Adw.ActionRow({title: 'Set keyboard shortcut', activatable: true});
     const showShortcut = () => {
         const [ok, key, mods] = Gtk.accelerator_parse(getShortcut());
         shortcut.subtitle = ok && key ? Gtk.accelerator_get_label(key, mods) : 'Not set';
@@ -295,7 +335,12 @@ switch:checked > slider { background: ${paper}; }`);
     shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
     shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
     showShortcut();
-    look.add(shortcut);
+    top.add(shortcut);
+    const editors = EDITORS.filter(cmd => cmd === config.editor || GLib.find_program_in_path(cmd));
+    combo('Project editor', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {
+        config.editor = editors[i - 1] ?? '';
+        save();
+    });
     page.add(look);
 
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
@@ -311,6 +356,8 @@ switch:checked > slider { background: ${paper}; }`);
             save();
         });
         tools.add(r);
+        if (id === 'claude')
+            win.providerRow = r;
     }
     page.add(tools);
 
@@ -335,7 +382,6 @@ switch:checked > slider { background: ${paper}; }`);
     });
     ai.add(claude);
     page.add(ai);
-    page.add(more);
 
     const quit = new Adw.PreferencesGroup();
     const row = new Adw.ButtonRow({title: 'Quit Quick Access', css_classes: ['destructive-action']});
@@ -353,7 +399,7 @@ switch:checked > slider { background: ${paper}; }`);
 }
 
 const app = new Adw.Application({application_id: `${APP_ID}.Settings`,
-    flags: GLib.getenv('QUICK_ACCESS_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : Gio.ApplicationFlags.DEFAULT_FLAGS});
+    flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (GLib.getenv('QUICK_ACCESS_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : 0)});
 app.connect('activate', () => {
     const win = app.active_window ?? buildWindow(app).win;
     win.present();
@@ -372,4 +418,23 @@ app.connect('activate', () => {
         });
     }
 });
-app.run([]);
+app.connect('command-line', (_app, cmd) => {
+    app.activate();
+    if (cmd.get_arguments().includes('providers')) {
+        const win = app.active_window;
+        win.add_tick_callback(() => {
+            const row = win.providerRow;
+            if (!row.get_height())
+                return GLib.SOURCE_CONTINUE;
+            const group = row.get_ancestor(Adw.PreferencesGroup.$gtype);
+            const scroll = group.get_ancestor(Gtk.ScrolledWindow.$gtype);
+            row.grab_focus();
+            const [ok, , y] = group.translate_coordinates(scroll, 0, 0);
+            if (ok)
+                scroll.vadjustment.value += y - 12;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    return 0;
+});
+app.run(['quick-access-settings', ...ARGV]);

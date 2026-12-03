@@ -1,34 +1,46 @@
 // QUICK_ACCESS_CONFIG_DIR=<empty dir> gjs -m tests/cards.js
-// Loads every card for real (read-only) and prints only its shape, not its content.
+// Pass --live to also load the installed integrations.
 import GLib from 'gi://GLib';
-import {CARDS, aiLive, aiRows, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../cards.js';
-import {describe, isDatabase, listOwners, parseSockets, publishedPorts} from '../ports.js';
+import System from 'system';
+import {CARDS, ai, aiUsage, aiLive, aiRows, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../cards.js';
+import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../ports.js';
 import {loadConfig} from '../config.js';
-for (const a of loadConfig().actions.filter(x => CARDS[x.type])) {
-    const t0 = GLib.get_monotonic_time();
-    try {
-        const d = await CARDS[a.type](a.value);
-        print('ok  ', a.type, `${Math.round((GLib.get_monotonic_time() - t0) / 1000)}ms`,
-            (d.sections ?? []).map(s => `${s.title}:${s.rows.length}`).join(' | '));
-    } catch (e) {
-        print('FAIL', a.type, e.message);
+let failed = 0;
+function check(name, ok) {
+    print(ok ? 'ok  ' : 'FAIL', name);
+    if (!ok)
+        failed++;
+}
+
+if (ARGV.includes('--live')) {
+    ai.off = loadConfig().aiOff;
+    for (const a of loadConfig().actions.filter(x => CARDS[x.type])) {
+        const t0 = GLib.get_monotonic_time();
+        try {
+            const d = await CARDS[a.type](a.value);
+            print('ok  ', a.type, `${Math.round((GLib.get_monotonic_time() - t0) / 1000)}ms`,
+                (d.sections ?? []).map(s => `${s.title}:${s.rows.length}`).join(' | '));
+        } catch (e) {
+            check(a.type + ' ' + e.message, false);
+        }
     }
 }
 startTimer(25);
-print(timerLive()?.text === '25 min' ? 'ok  ' : 'FAIL', 'timer shows on the island');
+check('timer shows on the island', timerLive()?.text === '25 min');
 stopTimer();
-print(timerLive() === null ? 'ok  ' : 'FAIL', 'timer stops');
+check('timer stops', timerLive() === null);
 
 // Plan limits: current, already reset, and not saved yet.
-const file = `${GLib.getenv('QUICK_ACCESS_CONFIG_DIR')}-limits.json`;
+const fixtureDir = GLib.dir_make_tmp('quick-access-cards-XXXXXX');
+const file = `${fixtureDir}/limits.json`;
 GLib.file_set_contents(file, JSON.stringify({saved: 900, five_hour: {used_percentage: 42.4, resets_at: 950}, seven_day: {used_percentage: 61, resets_at: 5000}}));
 const l = planLimits({codex: {limit: {used: 67, resets: 5000, time: 800000}}}, 1000, file);
-print(l.claude[0].used === 0 && l.claude[1].used === 61 && l.codex[0].used === 67 ? 'ok  ' : 'FAIL', 'plan limits');
-print(planLimits(null, 1000, '/nonexistent').claude.length === 0 ? 'ok  ' : 'FAIL', 'no limits saved yet');
+check('plan limits', l.claude[0].used === 0 && l.claude[1].used === 61 && l.codex[0].used === 67);
+check('no limits saved yet', planLimits(null, 1000, '/nonexistent').claude.length === 0);
 GLib.unlink(file);
+GLib.rmdir(fixtureDir);
 
 // Ports: who owns what.
-const check = (name, ok) => print(ok ? 'ok  ' : 'FAIL', name);
 const kind = (exe, cwd, args) => { const d = describe({exe, cwd, args, name: 'x'}, '/home/me'); return `${d.kind} ${d.title} ${d.sub}`; };
 check('Next.js project', kind('/usr/bin/node', '/home/me/shop', ['node', '/home/me/shop/node_modules/next/dist/bin/next']) === 'node shop Next.js');
 check('Python, Go and apps', kind('/usr/bin/python3.14', '/home/me/api', []) === 'dev api python3.14' &&
@@ -40,6 +52,26 @@ const socks = parseSockets(['LISTEN 0 1 127.0.0.1:3000 0.0.0.0:* users:(("node",
 const own = listOwners(socks, [{ID: 'a', Names: 'proxy', Image: 'traefik:v3', Ports: '0.0.0.0:80->80/tcp', Labels: 'x=1,com.docker.compose.project=infra'}],
     '/home/me', () => ({exe: '/usr/bin/node', cwd: '/home/me/shop', args: []}));
 check('one row per owner', own.map(o => `${o.kind}:${o.title}:${o.ports.map(p => p.port)}`).join(' ') === 'docker:proxy:80 node:shop:3000,3001 system:Printing:631' && own[0].group === 'infra');
+
+const split = parseSockets([
+    'LISTEN 0 1 127.0.0.1:8000 *:* users:(("node",pid=31,fd=5))',
+    'LISTEN 0 1 192.168.1.2:8000 *:* users:(("python",pid=72,fd=6))',
+].join('\n'));
+check('same port retains each owner, address and reachability', split.length === 2 &&
+    split[0].pid === '31' && !split[0].open && listenerUrl(split[0]) === 'http://127.0.0.1:8000' &&
+    split[1].pid === '72' && split[1].open && listenerUrl(split[1]) === 'http://192.168.1.2:8000');
+const dockerSockets = split.map(s => ({...s, pid: undefined, name: undefined}));
+const containers = dockerSockets.map(s => ({ID: s.address, Names: s.address, Image: 'web', Ports: `${s.address}:8000->80/tcp`}));
+check('Docker mappings match the bound interface', listOwners(dockerSockets, containers)
+    .map(o => o.container).join() === '127.0.0.1,192.168.1.2');
+check('IPv6 wildcard opens on IPv6 loopback', listenerUrl({address: '[::]', port: 80}) === 'http://[::1]:80');
+
+// Two consumers of the same provider selection share a single worker.
+ai.off = ['claude', 'codex', 'antigravity', 'cursor', 'copilot', 'opencode'];
+const pending = aiUsage();
+check('concurrent usage refreshes share a scan', pending === aiUsage());
+await pending;
+ai.off = ['claude', 'cursor'];
 
 // AI tools
 const day = n => Array.from({length: 7}, (_, i) => ({day: 'x', tokens: i === 6 ? n : 0}));
@@ -56,3 +88,4 @@ const rowsAi = aiRows(u).filter(r => r.icon !== 'claude');
 check('one ring entry per tool in use', rowsAi.map(r => `${r.icon} ${r.value} ${r.caption} ${r.rings.length}`).join() === 'codex 67% week 1,antigravity 75% week 2,opencode 1k today 0');
 check('island shows at most two', aiLive(u).length === 2);
 check('island shows the pinned ones', aiLive(u, ['opencode', 'antigravity']).map(t => t.icon).join() === 'antigravity,opencode' && aiLive(u, []).length === 0);
+System.exit(failed ? 1 : 0);

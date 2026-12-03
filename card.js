@@ -18,13 +18,21 @@ const css = (paper, ink, red) => `
 .qa .title { font-weight: 600; font-size: 15px; }
 .qa .quiet { color: rgba(${ink},.62); font-size: 12px; }
 .qa .section { color: rgba(${ink},.62); font-size: 12px; padding: 10px 10px 4px; }
-.qa .note { color: rgba(${ink},.62); font-size: 12px; padding: 8px 10px 6px; }
+.qa .note { color: rgba(${ink},.82); font-size: 13px; padding: 8px 10px 6px; }
 .qa .value { font-feature-settings: "tnum"; }
 .qa .stat { font-size: 30px; font-weight: 600; font-feature-settings: "tnum"; }
 .qa .tool { padding: 8px 10px; }
 .qa .name { font-weight: 600; }
 .qa .tool trough, .qa .tool progress { min-width: 10px; }
-.qa .stats { padding: 6px 10px 4px; }
+.qa .provider-title { font-size: 20px; font-weight: 700; }
+.qa .limit-card { padding: 9px 12px; background: rgba(${ink},.055); border: 1px solid rgba(${ink},.10); border-radius: 12px; }
+.qa .limit-title, .qa .chart-title { font-size: 13px; font-weight: 600; }
+.qa .limit-card .figure { font-size: 20px; font-weight: 600; }
+.qa .limit-card progress { background: rgb(${ink}); }
+.qa .limit-card.near-limit progress { background: ${paper === '#262626' ? '#f4b780' : '#9a4f21'}; }
+.qa .chart-box { padding: 9px 12px; background: rgba(${ink},.035); border-radius: 12px; }
+.qa .chart-meta { color: rgba(${ink},.82); font-size: 12px; }
+.qa.panel button.back { padding: 0 10px; color: rgba(${ink},.88); }
 .qa .row { border-radius: 12px; padding: 2px 4px 2px 10px; min-height: 40px; }
 .qa .row.plain { padding-right: 10px; }
 .qa .row.hover { background: rgba(${ink},.07); }
@@ -56,8 +64,8 @@ const css = (paper, ink, red) => `
 .qa .owner button.port.fixed { background: none; }
 .qa .chips.tight button { padding-left: 8px; padding-right: 8px; min-width: 18px; }
 .qa.panel { background: none; border: none; padding: 0; }
-.qa.panel button.view { padding: 5px 2px 5px; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
-.qa.panel button.view label { font-size: 11px; }
+.qa.panel button.view { color: rgba(${ink},.84); padding: 5px 2px 5px; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
+.qa.panel button.view label { font-size: 13px; }
 .qa.panel button.view:hover { background: rgba(${ink},.07); }
 .qa.panel button.view.on { color: rgb(${ink}); border-bottom-color: rgb(${ink}); background: none; }
 .qa.panel button.tool-icon { min-width: 32px; min-height: 32px; border-radius: 16px; }
@@ -72,6 +80,12 @@ const css = (paper, ink, red) => `
 .qa.panel button.ai trough, .qa.panel button.ai progress { min-height: 6px; min-width: 6px; }
 .qa.panel .line { min-height: 36px; padding: 0 10px; border-radius: 10px; color: rgb(${ink}); }
 .qa.panel button.line:hover, .qa.panel button.line:focus { background: rgba(${ink},.07); }
+.qa.panel .empty-actions { padding: 2px 10px 6px; }
+.qa.panel .empty-actions button { color: rgb(${ink}); background: rgba(${ink},.09); padding: 0 10px; }
+.qa.panel .empty-actions button:hover, .qa.panel .empty-actions button:focus { background: rgba(${ink},.17); }
+.qa.panel .selected { background: rgba(${ink},.16); border-radius: 10px; }
+.qa.panel .clip-more { opacity: .45; }
+.qa.panel .clip-more:hover, .qa.panel .clip-more:focus, .qa.panel .clip-row:hover .clip-more { opacity: 1; }
 .qa.panel .pill { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
 .qa.panel .quick { border-top: 1px solid rgba(${ink},.1); padding-top: 8px; margin-top: 8px; }
 .qa.panel .quick button { min-height: 34px; padding: 0 10px 0 4px; border-radius: 10px; color: rgb(${ink}); }
@@ -271,7 +285,7 @@ export class Card {
                 this.body.add(head);
             if (!s.rows.length)
                 this.body.add(label(s.empty, 'note', WRAP));
-            const rows = s.rows.map(r => ({text: rowText(r), widget: this._row(r)}));
+            const rows = s.rows.map(r => ({id: r.id, text: rowText(r), widget: this._row(r)}));
             rows.forEach(r => this.body.add(r.widget));
             this.groups.push({head, rows, tab: s.tab});
         }
@@ -283,6 +297,15 @@ export class Card {
         this._tabs(data.tabs ?? []);
         if (this.inside) {
             this._filter();
+            if (this.inside.target) {
+                const target = this.groups.flatMap(g => g.rows).find(r => r.id === this.inside.target)?.widget;
+                if (target) {
+                    target.can_focus = true;
+                    addClass(target, 'selected');
+                    target.grab_focus();
+                }
+                this.inside.target = null;
+            }
             return;
         }
         const many = this.groups.reduce((n, g) => n + g.rows.length, 0) >= SEARCH_FROM;
@@ -303,7 +326,7 @@ export class Card {
         badge.add(iconWidget(block.icon, 18));
         head.add(badge);
         const right = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, valign: Gtk.Align.CENTER});
-        right.add(label(block.title, 'name'));
+        right.add(label(block.title, 'provider-title'));
         const lines = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3});
         for (const s of block.stats) {
             const line = new Gtk.Box({spacing: 10});
@@ -314,25 +337,38 @@ export class Card {
             lines.add(line);
         }
         right.add(lines);
+        if (block.tokenSummary && !this.inside)
+            lines.add(label(block.tokenSummary, 'quiet'));
         if (block.note)
             right.add(label(block.note, 'quiet', WRAP));
         head.pack_start(right, true, true, 0);
         box.add(head);
-        const detail = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+        const detail = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 8, margin_top: 8});
         if (block.stats.length) {
-            const stats = addClass(new Gtk.Box({homogeneous: true}), 'stats');
-            for (const s of block.stats) {
-                const b = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
-                b.add(label(s.title, 'quiet'));
-                b.add(label(s.value, 'stat'));
-                b.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, s.bar)), margin_end: 14, margin_top: 2, margin_bottom: 4}));
+            const stats = new Gtk.Grid({column_homogeneous: true, column_spacing: 8, row_spacing: 6});
+            for (const [i, s] of block.stats.entries()) {
+                const b = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true}), 'limit-card');
+                if (s.bar >= 0.8)
+                    addClass(b, 'near-limit');
+                const window = s.title.replace(/5 hours$/i, '5-hour').replace(/Week$/i, 'Weekly').replace(/Month$/i, 'Monthly');
+                b.add(label(`${window} limit`, 'limit-title'));
+                b.add(label(`${s.value} used`, 'figure'));
+                b.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, s.bar)), margin_top: 2, margin_bottom: 3}));
                 b.add(label(s.sub, 'quiet'));
-                stats.add(b);
+                stats.attach(b, i % 2, Math.floor(i / 2), block.stats.length === 1 ? 2 : 1, 1);
             }
             detail.add(stats);
         }
-        if (block.chart)
-            detail.add(this._chart(block.chart));
+        if (block.chart) {
+            const chart = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3}), 'chart-box');
+            chart.add(label('Daily tokens', 'chart-title'));
+            chart.add(label(block.tokenSummary ?? 'Last 7 days', 'chart-meta'));
+            const plot = this._chart(block.chart);
+            plot.tooltip_text = 'Token counts exclude cache reads.';
+            plot.get_accessible().set_name(block.chart.map(p => `${p.label}: ${p.text} tokens`).join(', '));
+            chart.add(plot);
+            detail.add(chart);
+        }
         box.add(detail);
         this.body.add(box);
         return {id: block.id, box, lines, detail};
@@ -345,7 +381,7 @@ export class Card {
         const used = tabs.filter(t => t.text ?? count(t.id));
         if (!used.some(t => t.id === this.tab))
             this.tab = null;
-        this.tabBar.visible = used.length > 1;
+        this.tabBar.visible = used.length > 1 && !(this.inside && this.blocks?.length && this.tab);
         this.tabBar.get_style_context()[used.length > 5 ? 'add_class' : 'remove_class']('tight');
         const chips = [];
         for (const t of [{id: null, title: 'All'}, ...used]) {
@@ -418,7 +454,7 @@ export class Card {
 
     // One bar per day; the last one (today) is solid.
     _chart(points) {
-        const area = new Gtk.DrawingArea({height_request: 100, margin_start: 10, margin_end: 10, margin_top: 8});
+        const area = new Gtk.DrawingArea({height_request: 82, margin_top: 5});
         area.connect('draw', (w, cr) => {
             const c = w.get_style_context().get_color(w.get_state_flags());
             const width = w.get_allocated_width(), h = w.get_allocated_height();
@@ -428,14 +464,14 @@ export class Card {
             cr.setFontSize(11);
             points.forEach((p, i) => {
                 const x = i * (bw + gap), today = i === points.length - 1;
-                const bh = Math.max(4, room * p.value / max), y = 18 + room - bh, r = Math.min(6, bh / 2);
+                const bh = Math.max(1, room * p.value / max), y = 18 + room - bh, r = Math.min(6, bh / 2);
                 cr.newSubPath();
                 cr.arc(x + bw - r, y + r, r, -Math.PI / 2, 0);
                 cr.arc(x + bw - r, y + bh - r, r, 0, Math.PI / 2);
                 cr.arc(x + r, y + bh - r, r, Math.PI / 2, Math.PI);
                 cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
                 cr.closePath();
-                cr.setSourceRGBA(c.red, c.green, c.blue, today ? 1 : 0.28);
+                cr.setSourceRGBA(c.red, c.green, c.blue, today ? 1 : 0.43);
                 cr.fill();
                 const put = (str, ty, alpha) => {
                     const e = cr.textExtents(str);
@@ -444,7 +480,7 @@ export class Card {
                     cr.showText(str);
                 };
                 put(p.text, y - 5, today ? 1 : 0.62);
-                put(p.label, h - 4, today ? 1 : 0.62);
+                put(today ? 'Today' : p.label, h - 4, today ? 1 : 0.8);
             });
             cr.$dispose();
             return false;
@@ -469,9 +505,14 @@ export class Card {
         }
     }
 
-    _button({icon, tip, run, confirm, quiet}) {
+    _button({icon, tip, run, confirm, quiet, caption}) {
         const b = new Gtk.Button({tooltip_text: tip, valign: Gtk.Align.CENTER, relief: Gtk.ReliefStyle.NONE});
-        b.add(iconWidget(icon));
+        if (caption) {
+            b.label = caption;
+            addClass(b, 'plain-button');
+        } else {
+            b.add(iconWidget(icon));
+        }
         if (icon === 'circle-stop')
             addClass(b, 'stop');
         // Row buttons are replaced on every render; header ones (quiet) live as long as the window.

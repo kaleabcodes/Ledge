@@ -3,7 +3,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {CONFIG_DIR, MAX_PINS, PROVIDERS} from './config.js';
-import {KINDS, listOwners, parseSockets} from './ports.js';
+import {KINDS, listenerUrl, listOwners, parseSockets} from './ports.js';
 import {folder, island, notify, openEditor, openTerminal, openUri} from './actions.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -225,14 +225,20 @@ function cursorUsage() {
 }
 
 // {claude: {days}, codex: {days, limit}, antigravity: {limits}, ...}: only tools that are here and on.
-// wait: also wait for the answers of Antigravity and Cursor.
-async function aiUsage(wait = true) {
-    const on = aiIds(), asked = {antigravity: on.includes('antigravity') && antigravity(), cursor: on.includes('cursor') && cursorUsage()};
+const usageRequests = new Map();
+function aiUsage() {
+    const on = aiIds(), key = on.join(',');
+    if (!usageRequests.has(key))
+        usageRequests.set(key, readUsage(on).finally(() => usageRequests.delete(key)));
+    return usageRequests.get(key);
+}
+
+async function readUsage(on) {
+    const asked = {antigravity: on.includes('antigravity') && antigravity(), cursor: on.includes('cursor') && cursorUsage()};
     const out = JSON.parse(await exec(['gjs', '-m', `${here}/usage.js`,
         JSON.stringify(Object.fromEntries(Object.entries(PLACES).filter(([k]) => on.includes(k))))], {timeout: 60}));
     for (const [k, a] of Object.entries(asked).filter(([, x]) => x)) {
-        if (wait)
-            await a.busy;
+        await a.busy;
         out[k] = {limits: a.limits, error: a.error};
     }
     return out;
@@ -346,8 +352,6 @@ export const CARDS = {
             const {days, error} = usage[k] ?? {}, list = limits[k] ?? [];
             const saved = list[0]?.saved, notes = [];
             const today = days?.at(-1).tokens ?? 0, week = days?.reduce((n, d) => n + d.tokens, 0) ?? 0;
-            if (days && week)
-                notes.push(`${short(today)} tokens today, ${short(week)} in 7 days`);
             if (k === 'claude' && !list.length)
                 notes.push('The percentage appears after your next Claude Code reply.');
             else if (saved && Date.now() / 1000 - saved > 3600)
@@ -360,14 +364,15 @@ export const CARDS = {
                 notes.push('Not used in the last 7 days');
             const top = list.length ? `${Math.round(Math.max(...list.map(l => l.used)))}%` : week ? short(today) : '–';
             return {id: k, icon: k, title: PROVIDERS[k], text: top,
+                tokenSummary: days && week ? `${short(today)} today · ${short(week)} in 7 days` : null,
                 stats: list.map(l => ({title: l.title, value: `${Math.round(l.used)}%`, bar: l.used / 100,
-                    sub: l.resets ? `resets ${when(l.resets, l.resets - Date.now() / 1000 < 86400 ? '%H:%M' : '%a %-d %b')}` : 'has reset'})),
+                    sub: l.resets ? `Resets ${when(l.resets, '%a %H:%M')}` : 'Reset time unavailable'})),
                 chart: week ? days.map(d => ({label: d.day, value: d.tokens, text: short(d.tokens)})) : null,
                 note: notes.join('\n')};
         });
         if (!blocks.length)
             throw new Error('No supported AI tool found. Settings > AI providers lists them.');
-        return {blocks, tabs: blocks.map(b => ({id: b.id, title: b.title, icon: b.icon, text: b.text})), note: 'Percent of your plan limit. Tokens do not include cache reads.'};
+        return {blocks, tabs: blocks.map(b => ({id: b.id, title: b.title, icon: b.icon, text: b.text}))};
     },
 
     async ports() {
@@ -377,18 +382,23 @@ export const CARDS = {
         const owners = listOwners(parseSockets(ss), ps.split('\n').filter(Boolean).map(l => JSON.parse(l)));
         const stop = o => o.pid ? async () => {
             // Check again: the pid may belong to something else by now.
-            if (!(await exec(['ss', '-ltnpH', `sport = :${o.ports[0].port}`])).includes(`pid=${o.pid},`))
+            const first = o.ports[0];
+            const current = parseSockets(await exec(['ss', '-ltnpH', `sport = :${first.port}`]));
+            if (!current.some(s => s.pid === o.pid && s.address === first.address && s.port === first.port))
                 throw new Error('That program already stopped');
             await exec(['kill', '-TERM', o.pid]);
         } : () => exec(['docker', 'stop', o.container], {timeout: 40});
         const row = o => {
             const web = o.kind !== 'db' && o.kind !== 'system' && !o.database;
-            const open = p => () => openUri(`http://localhost:${p}`);
+            const ports = o.ports.map(s => {
+                const url = listenerUrl(s);
+                return {port: s.port, run: web ? () => openUri(url) : null,
+                    tip: `${web ? `Open ${url}` : `${s.address}:${s.port}`}${s.open ? '\nOther devices on your network may reach it' : '\nOnly this computer'}`};
+            });
             return {
+                id: o.pid ?? o.container ?? `${o.ports[0].address}:${o.ports[0].port}`,
                 tile: o.database ? 'database' : KINDS[o.kind].icon, title: o.title, sub: o.sub,
-                ports: o.ports.map(({port, open: network}) => ({port, run: web ? open(port) : null,
-                    tip: `${web ? `Open localhost:${port}` : `Port ${port}`}${network ? '\nOther devices on your network may reach it' : '\nOnly this computer'}`})),
-                run: web ? open(o.ports[0].port) : null, stay: true,
+                ports, run: ports[0].run, stay: true,
                 buttons: [
                     o.container && {icon: 'square-terminal', tip: 'Logs', run: () => openTerminal(null, ['docker', 'logs', '-f', '--tail', '200', o.container])},
                     (o.pid || o.container) && {icon: 'circle-stop', tip: 'Stop', confirm: true, run: stop(o)},
@@ -469,16 +479,16 @@ export const CARDS = {
     async projects(value) {
         return {sections: [{empty: 'No folders here', rows: subfolders(folder(value)).map(dir => ({
             title: base(dir), time: lastWork(dir),
-            run: () => { openEditor(dir); openTerminal(dir); },
+            run: () => openEditor(dir),
             buttons: [
-                {icon: 'code', tip: 'Editor', run: () => openEditor(dir)},
-                {icon: 'square-terminal', tip: 'Terminal', run: () => openTerminal(dir)},
+                {icon: 'code', caption: 'Open both', tip: 'Open editor and terminal', run: () => { openEditor(dir); openTerminal(dir); }},
+                {icon: 'square-terminal', tip: 'Open terminal', run: () => openTerminal(dir)},
                 composeFile(dir) && {icon: 'play', tip: 'Start Docker Compose', run: async () => {
                     await exec(['docker', 'compose', 'up', '-d'], {cwd: dir, timeout: 600});
                     notify('Docker Compose started', base(dir), 'container');
                 }},
             ].filter(Boolean),
-        })).sort((x, y) => y.time - x.time)}], note: 'Newest work first. Click a name to open the editor and a terminal together.'};
+        })).sort((x, y) => y.time - x.time)}], note: 'Newest work first. Click a project to open it in your editor.'};
     },
 
     async timer() {

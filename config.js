@@ -38,6 +38,8 @@ export const TYPES = {
 // AI tools whose use can be shown.
 export const PROVIDERS = {claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', copilot: 'Copilot', opencode: 'OpenCode'};
 
+export const EDITORS = ['code', 'cursor', 'codium', 'zed', 'subl', 'webstorm', 'goland', 'idea'];
+
 export const MAX_PINS = 4; // AI tools on the closed island
 
 export const SIZES = {small: 1, medium: 1.2, large: 1.4};
@@ -118,6 +120,7 @@ function write(name, data) {
 export function loadConfig() {
     const c = read('config.json');
     return {
+        editor: EDITORS.includes(c.editor) ? c.editor : '',
         openOn: c.openOn === 'hover' ? 'hover' : 'click',
         autoHide: c.autoHide === true,
         clipboard: c.clipboard !== false,

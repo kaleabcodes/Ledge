@@ -18,8 +18,8 @@ const {Panel} = await import('./panel.js');
 const {APP_ID, loadState, saveState} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
-const openSettings = () => Gio.Subprocess.new(
-    ['gjs', '-m', GLib.build_filenamev([here, 'settings.js'])], Gio.SubprocessFlags.NONE);
+const openSettings = section => Gio.Subprocess.new(
+    ['gjs', '-m', GLib.build_filenamev([here, 'settings.js']), ...(section === 'providers' ? ['providers'] : [])], Gio.SubprocessFlags.NONE);
 
 const app = new Gtk.Application({
     application_id: APP_ID,
@@ -60,9 +60,16 @@ function updateLive() {
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : tools.length ? tools : null);
 }
+let refreshNumber = 0, usageState = 'loading';
 async function pollUsage() {
-    if (aiOn())
-        usage = await aiUsage().catch(() => null);
+    const current = ++refreshNumber;
+    usageState = 'loading';
+    panel?.refresh();
+    const result = aiOn() ? await aiUsage().catch(() => null) : null;
+    if (current !== refreshNumber)
+        return;
+    usage = result;
+    usageState = result ? 'ready' : 'error';
     updateLive();
     panel?.refresh();
     checkLimits();
@@ -87,6 +94,7 @@ function togglePanel() {
     card?.close();
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
+        usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
         aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live?.length,
         onSettings: openSettings,
         onClosed: () => {
@@ -115,7 +123,20 @@ async function pollServers() {
 }
 
 app.connect('command-line', (_a, cmd) => {
-    const args = cmd.get_arguments();
+    const args = cmd.get_arguments().slice(1);
+    let cardType = null;
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === '--open') {
+            cardType = args[++i];
+            if (!Object.hasOwn(CARDS, cardType)) {
+                cmd.printerr_literal(`--open requires a card name. Choose from ${Object.keys(CARDS).join(', ')}.\n`);
+                return 2;
+            }
+        } else if (!['--quit', '--toggle', '--settings'].includes(args[i])) {
+            cmd.printerr_literal(`Unknown argument: ${args[i]}\n`);
+            return 2;
+        }
+    }
     if (args.includes('--quit')) {
         app.quit();
         return 0;
@@ -133,8 +154,7 @@ app.connect('command-line', (_a, cmd) => {
             updateLive();
             checkLimits();
         });
-        ai.off = tab.config.aiOff;
-        pollUsage();
+        let wasEnabled = false;
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 300, () => {
             pollUsage();
             return GLib.SOURCE_CONTINUE;
@@ -143,8 +163,10 @@ app.connect('command-line', (_a, cmd) => {
             pollServers().catch(logError);
             const changed = `${ai.off}` !== `${tab.config.aiOff}`;
             ai.off = tab.config.aiOff;
-            if (usage === null || changed)
+            const enabled = aiOn();
+            if (enabled !== wasEnabled || changed || (enabled && usage === null))
                 pollUsage();
+            wasEnabled = enabled;
         };
         tab.onReload();
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60, () => {
@@ -154,13 +176,10 @@ app.connect('command-line', (_a, cmd) => {
     }
     if (args.includes('--toggle'))
         togglePanel();
-    // --open <type>: open a card directly, e.g. --open ai
-    const open = args.indexOf('--open');
-    const wanted = open > 0 && tab.config.actions.find(a => a.type === args[open + 1]);
-    if (wanted)
-        run(wanted);
+    if (cardType)
+        run(tab.config.actions.find(a => a.type === cardType));
     if (args.includes('--settings'))
         openSettings();
     return 0;
 });
-await app.runAsync([System.programInvocationName, ...ARGV]);
+System.exit(await app.runAsync([System.programInvocationName, ...ARGV]));

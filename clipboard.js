@@ -96,24 +96,31 @@ export class ClipboardHistory {
     }
 
     remove(item) {
-        this.items = this.items.filter(i => i !== item);
-        this._changed(item);
+        const remaining = this.items.filter(i => i !== item);
+        if (item.pinned)
+            this._save(remaining);
+        this.items = remaining;
+        this.onChange();
     }
 
     // Pinned items stay.
-    clear() {
-        this.items = this.items.filter(i => i.pinned);
+    clear(ids = null) {
+        this.items = this.items.filter(i => i.pinned || (ids && !ids.has(i.id)));
         this.onChange();
     }
 
     setPinned(item, pinned) {
+        this._save(this.items.map(i => i === item ? {...i, pinned} : i));
         item.pinned = pinned;
-        this._changed({pinned: true});
+        this.onChange();
     }
 
     setNote(item, note) {
-        item.note = note.trim();
-        this._changed(item);
+        note = note.trim();
+        if (item.pinned)
+            this._save(this.items.map(i => i === item ? {...i, note} : i));
+        item.note = note;
+        this.onChange();
     }
 
     // Puts an item back on the clipboard.
@@ -138,35 +145,42 @@ export class ClipboardHistory {
     }
 
     // --- pinned items on disk, readable only by this user ---
-    _changed(item) {
-        if (item.pinned)
-            this._save();
-        this.onChange();
-    }
-
-    _save() {
+    _save(items) {
+        GLib.mkdir_with_parents(PINS, 0o700);
+        const pinned = items.filter(i => i.pinned);
+        const images = pinned.filter(i => i.type === 'image');
+        const created = [];
         try {
-            GLib.mkdir_with_parents(PINS, 0o700);
-            const pinned = this.items.filter(i => i.pinned);
-            const keep = new Set(pinned.map(i => `${i.id}.png`));
-            for (const i of pinned.filter(x => x.type === 'image')) {
-                const file = GLib.build_filenamev([PINS, `${i.id}.png`]);
-                if (!GLib.file_test(file, GLib.FileTest.EXISTS)) {
-                    i.image.savev(file, 'png', [], []);
-                    GLib.chmod(file, 0o600);
+            for (const i of images) {
+                const file = Gio.File.new_for_path(GLib.build_filenamev([PINS, `${i.id}.png`]));
+                if (!file.query_exists(null)) {
+                    const [, bytes] = i.image.save_to_bufferv('png', [], []);
+                    file.replace_contents(bytes, null, false, Gio.FileCreateFlags.PRIVATE, null);
+                    created.push(file);
                 }
-            }
-            const list = Gio.File.new_for_path(PINS).enumerate_children('standard::name', 0, null);
-            for (let f = list.next_file(null); f; f = list.next_file(null)) {
-                if (!keep.has(f.get_name()))
-                    GLib.unlink(GLib.build_filenamev([PINS, f.get_name()]));
             }
             const data = pinned.map(({image: _image, ...rest}) => rest);
             Gio.File.new_for_path(PINNED).replace_contents(new TextEncoder().encode(JSON.stringify(data)),
                 null, false, Gio.FileCreateFlags.PRIVATE, null);
         } catch (e) {
-            logError(e, 'Could not save pinned items');
+            for (const file of created)
+                GLib.unlink(file.get_path());
+            throw e;
         }
+        // Remove old images only after the new manifest is on disk.
+        const keep = new Set(images.map(i => `${i.id}.png`));
+        let dir;
+        try {
+            dir = GLib.Dir.open(PINS, 0);
+        } catch (e) {
+            logError(e, 'Could not clean up old pinned images');
+            return;
+        }
+        for (let name; (name = dir.read_name()) !== null;) {
+            if (!keep.has(name))
+                GLib.unlink(GLib.build_filenamev([PINS, name]));
+        }
+        dir.close();
     }
 
     _load() {

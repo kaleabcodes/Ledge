@@ -43,28 +43,52 @@ export function describe({exe, cwd, args = [], name}, home) {
     return {kind: 'app', title: NAMES[version] ?? version, sub: null};
 }
 
-// ss -ltnpH -> [{port, pid, name, open}]; open: reachable from the network.
+// Keep distinct endpoints even when they share a port or a socket has several owners.
 export function parseSockets(text) {
     const seen = new Map();
     for (const line of text.split('\n')) {
-        const [, address, p] = line.trim().split(/\s+/)[3]?.match(/^(.*):(\d+)$/) ?? [];
-        if (!p)
+        const endpoint = line.trim().split(/\s+/)[3];
+        const match = endpoint?.match(/^(.*):(\d+)$/);
+        if (!match)
             continue;
-        const [, name, pid] = line.match(/\(\("([^"]+)",pid=(\d+)/) ?? [];
-        const old = seen.get(p), local = /127\.|\[::1\]/.test(address);
-        seen.set(p, {port: Number(p), name: old?.name ?? name, pid: old?.pid ?? pid, open: Boolean(old?.open) || !local});
+        const [, address, number] = match;
+        const port = Number(number);
+        const host = address.replace(/[\[\]]/g, '').split('%')[0];
+        const local = /^(?:(?:::ffff:)?127\.|::1$)/i.test(host);
+        const owners = [...line.matchAll(/\("([^"]+)",pid=(\d+)/g)];
+        if (!owners.length)
+            owners.push([]);
+        for (const [, name, pid] of owners)
+            seen.set(`${endpoint}/${pid ?? ''}`, {address, port, name, pid, open: !local});
     }
     return [...seen.values()].sort((a, b) => a.port - b.port);
 }
 
-// "0.0.0.0:4433-4434->4433-4434/tcp, 8080/tcp" -> [4433, 4434]
-export function publishedPorts(text) {
-    const out = new Set();
-    for (const [, from, to] of text.matchAll(/:(\d+)(?:-(\d+))?->[^,]*\/tcp/g)) {
+export function listenerUrl({address, port}) {
+    const host = address.replace(/[\[\]]/g, '');
+    if (host === '::')
+        return `http://[::1]:${port}`;
+    if (host === '*' || host === '0.0.0.0')
+        return `http://127.0.0.1:${port}`;
+    const target = host.includes(':') ? `[${host.replace('%', '%25')}]` : host.split('%')[0];
+    return `http://${target}:${port}`;
+}
+
+function publishedEndpoints(text) {
+    const endpoints = [];
+    for (const entry of text.split(',')) {
+        const match = entry.trim().match(/^(.*):(\d+)(?:-(\d+))?->.*\/tcp$/);
+        if (!match)
+            continue;
+        const [, address, from, to] = match;
         for (let p = Number(from); p <= Number(to ?? from); p++)
-            out.add(p);
+            endpoints.push({address, port: p});
     }
-    return [...out].sort((a, b) => a - b);
+    return endpoints;
+}
+
+export function publishedPorts(text) {
+    return [...new Set(publishedEndpoints(text).map(p => p.port))].sort((a, b) => a - b);
 }
 
 const link = p => {
@@ -87,10 +111,11 @@ function process(pid, name) {
 // One entry per process or container: {kind, group, title, sub, ports, pid | container}.
 export function listOwners(sockets, containers, home = GLib.get_home_dir(), look = process) {
     const out = [], byPid = new Map(), left = [];
-    const inDocker = new Map(containers.flatMap(c => publishedPorts(c.Ports).map(p => [p, c])));
+    const endpoint = s => `${s.address}:${s.port}`;
+    const inDocker = new Map(containers.flatMap(c => publishedEndpoints(c.Ports).map(s => [endpoint(s), c])));
     const byContainer = new Map();
     for (const s of sockets) {
-        const c = inDocker.get(s.port);
+        const c = inDocker.get(endpoint(s));
         if (s.pid) {
             if (!byPid.has(s.pid)) {
                 const d = s.port === 1716 ? {kind: 'app', title: 'GSConnect', sub: 'Phone connection'} : describe(look(s.pid, s.name), home);

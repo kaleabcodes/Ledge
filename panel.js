@@ -34,8 +34,8 @@ let lastView = null; // type of the tab that was open
 export class Panel {
     // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the
     // closed island. items: how many live items that island shows.
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, pinned, togglePin, items, history, clipboardOn, run, onSettings, onClosed}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, pinned, togglePin, history, clipboardOn, run, onSettings, onClosed});
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, history, clipboardOn, run, onSettings, onClosed}) {
+        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
         this.tabs = [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
             ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
@@ -74,6 +74,8 @@ export class Panel {
         this.content.add(this._bar());
         this.area = addClass(vbox(), 'area');
         this.content.add(this.area);
+        this.clipError = label('', 'note', {no_show_all: true, wrap: true});
+        this.content.add(this.clipError);
         const quick = actions.filter(a => !isCard(a));
         if (quick.length)
             this.content.add(this._quick(quick));
@@ -81,13 +83,22 @@ export class Panel {
         this.content.connect('size-allocate', (_w, a) => this._fit(a.height + this._above + MARGIN));
         win.add(this.content);
 
-        this.search = new Gtk.Entry();
+        this.search = new Gtk.Entry({placeholder_text: 'Search features, projects, ports and copies'});
         this.search.connect('changed', () => {
+            this.selectedKey = null;
             this.query = this.search.text.trim().toLowerCase();
             if (this.searching)
                 this._results();
         });
-        this.search.connect('activate', () => this.first?.()); // Enter uses the first result
+        this.search.connect('activate', () => this.results?.find(r => r.key === this.selectedKey)?.activate());
+        this.search.connect('key-press-event', (_w, ev) => {
+            const key = ev.get_keyval()[1];
+            if (![Gdk.KEY_Up, Gdk.KEY_Down].includes(key) || !this.results?.length)
+                return false;
+            const index = this.results.findIndex(r => r.key === this.selectedKey);
+            this._selectResult(Math.max(0, Math.min(this.results.length - 1, index + (key === Gdk.KEY_Down ? 1 : -1))));
+            return true;
+        });
         win.connect('key-press-event', (_w, ev) => this._key(ev));
         let focused = false;
         win.connect('focus-in-event', () => { focused = true; return false; });
@@ -214,7 +225,7 @@ export class Panel {
     _key(ev) {
         const key = ev.get_keyval()[1], [, mods] = ev.get_state();
         if (key === Gdk.KEY_Escape) {
-            if (this.searching || this.editing || this.tool)
+            if (this.searching || this.editing || this.tool || this.confirmClear)
                 this._show(this.view);
             else
                 this.close();
@@ -232,7 +243,7 @@ export class Panel {
     _bar() {
         const bar = new Gtk.Box({spacing: 2}), tabs = new Gtk.Box({homogeneous: true});
         for (const t of this.tabs) {
-            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE}), 'view');
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: t.name}), 'view');
             const box = vbox(), size = this.tabs.length > 5 ? 48 : 62;
             b.set_size_request(size, -1);
             box.add(iconWidget(t.icon, 19, 24));
@@ -252,7 +263,6 @@ export class Panel {
         this.closer = icon('x', 'Close', () => this.close());
         bar.pack_end(this.closer, false, false, 0);
         bar.pack_end(icon('settings', 'Settings', () => { this.close(); this.onSettings(); }), false, false, 0);
-        bar.pack_end(icon('search', 'Search (or just type)', () => this._startSearch()), false, false, 0);
         return bar;
     }
 
@@ -279,14 +289,16 @@ export class Panel {
     _clear() {
         this.card?.close();
         this.card = null;
-        this.tool = this.editing = this.first = null;
+        this.tool = this.editing = this.confirmClear = null;
+        this.loadingRows = this.results = this.resultScroll = null;
+        this.focusTargets = new Map();
         this.searching = false;
         if (this.search.get_parent())
             this.search.get_parent().remove(this.search); // it is kept
         this.area.get_children().forEach(c => c.destroy());
     }
 
-    _show(view) {
+    _show(view, startTab = null, target = null) {
         if (!this.win || this.closing)
             return;
         this._clear();
@@ -301,7 +313,7 @@ export class Panel {
         else if (view.id === 'ai')
             this._tools();
         else
-            this._card(view.action);
+            this._card(view.action, startTab, target);
         this.area.show_all();
         if (!(this.win.get_focus() instanceof Gtk.TextView))
             (view?.button ?? this.closer).grab_focus();
@@ -309,31 +321,61 @@ export class Panel {
 
     // New clipboard items or AI figures.
     refresh() {
-        if (!this.win || this.closing || this.editing || this.tool)
+        if (!this.win || this.closing || this.editing || this.tool || this.confirmClear)
             return;
         this.stale = Boolean(this.menu); // an open menu belongs to a row: wait for it
         if (this.stale)
             return;
+        const focus = this.win.get_focus();
+        const key = [...this.focusTargets].find(([, w]) => w === focus)?.[0];
         if (this.searching)
             this._results();
         else if (['ai', 'clipboard'].includes(this.view?.id))
             this._show(this.view);
+        if (key)
+            this.focusTargets.get(key)?.grab_focus();
+        else if (focus && (this.tabs.some(t => t.button === focus) || focus === this.search || focus === this.closer))
+            focus.grab_focus();
     }
 
     _say(text) {
         this.area.add(label(text, 'note', {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 48}));
     }
 
-    _card(action, startTab = null) {
-        this.card = new Card(action, {startTab, inside: {win: this.win, box: this.area, height: VIEW_H}});
+    _card(action, startTab = null, target = null) {
+        this.card = new Card(action, {startTab, inside: {win: this.win, box: this.area, height: VIEW_H, target}});
     }
 
     // One row per AI tool; a click shows its limits and the last 7 days. The pin puts it on
     // the closed island.
     _tools() {
         const rows = this.aiRows(), pins = new Map();
-        if (!rows.length)
-            this._say('No AI use found yet.');
+        if (!rows.length) {
+            const state = this.usageState();
+            if (state === 'loading') {
+                this._say('Checking usage…');
+                return;
+            }
+            this._say(state === 'error' ? 'Could not read AI usage.' : 'No AI usage found yet.');
+            const actions = addClass(new Gtk.Box({spacing: 8}), 'empty-actions');
+            const configure = new Gtk.Button({label: 'Configure AI providers'});
+            configure.connect('clicked', () => { this.close(); this.onSettings('providers'); });
+            actions.add(configure);
+            const projects = new Gtk.Button({label: 'Open Projects'});
+            projects.connect('clicked', () => {
+                const tab = this.tabs.find(t => t.id === 'projects');
+                if (tab)
+                    this._show(tab);
+                else {
+                    this.destroy();
+                    this.openProjects();
+                }
+            });
+            actions.add(projects);
+            this.area.add(actions);
+            this.focusTargets.set('configure', configure);
+            this.focusTargets.set('projects', projects);
+        }
         for (const r of rows) {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Show details'}), 'ai');
             const box = vbox(6), top = new Gtk.Box({spacing: 8});
@@ -350,9 +392,12 @@ export class Panel {
             b.connect('clicked', () => {
                 this._clear();
                 this.tool = r.icon;
+                const back = addClass(new Gtk.Button({label: '‹  All providers', halign: Gtk.Align.START, tooltip_text: 'Back to AI usage'}), 'back');
+                back.connect('clicked', () => { this._show(this.view); this.focusTargets.get(r.icon)?.grab_focus(); });
+                this.area.add(back);
                 this._card(this.view.action, r.icon);
                 this.area.show_all();
-                this.view.button.grab_focus();
+                back.grab_focus();
             });
             const pin = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER}), 'tool-icon', 'pin');
             pin.add(iconWidget('pin', 16));
@@ -360,6 +405,8 @@ export class Panel {
                 this.togglePin(r.icon);
                 update();
             });
+            this.focusTargets.set(r.icon, b);
+            this.focusTargets.set(`pin:${r.icon}`, pin);
             pins.set(r.icon, pin);
             const row = new Gtk.Box({spacing: 2});
             row.pack_start(b, true, true, 0);
@@ -430,42 +477,89 @@ export class Panel {
     _startSearch(text = '') {
         this._clear();
         this.searching = true;
-        this.found = null;
+        this.selectedKey = null;
         this.area.add(this.search);
+        this._loadRows();
         this.search.text = text;
         this._results();
         this.area.show_all();
         this.search.grab_focus_without_selecting();
         this.search.set_position(-1);
-        this._loadRows();
     }
 
     // GitHub and servers are left out: they would go online for every search.
     _loadRows() {
-        for (const a of this.info.filter(x => !['ai', 'github', 'servers', 'timer', 'system', 'note'].includes(x.type))) {
+        const pending = this.loadingRows = new Set(this.info.filter(a => ['projects', 'ports', 'git', 'docker'].includes(a.type)));
+        for (const a of pending) {
             CARDS[a.type](a.value).then(data => {
-                this.rows.set(a, (data.sections ?? []).flatMap(s => s.rows).filter(r => r.run));
-                if (this.win && this.searching)
+                if (pending !== this.loadingRows)
+                    return;
+                const view = this.tabs.find(t => t.action === a);
+                const rows = (data.sections ?? []).flatMap(section => section.rows.filter(r => r.run || r.ports).map(r => ({
+                    ...r, key: JSON.stringify([a.type, r.id ?? r.title, section.title]),
+                    ...r.run ? {} : {here: true, run: () => this._show(view, section.tab, r.id)},
+                })));
+                this.rows.set(a, rows);
+            }).catch(() => {
+                if (pending === this.loadingRows)
+                    this.rows.delete(a);
+            }).finally(() => {
+                pending.delete(a);
+                if (this.win && this.searching && pending === this.loadingRows)
                     this._results();
-            }).catch(() => {}); // the tab itself shows the error
+            });
+        }
+    }
+
+    _selectResult(index) {
+        const current = this.results[index];
+        if (!current)
+            return;
+        this.selectedKey = current.key;
+        for (const r of this.results)
+            r.widget.get_style_context()[r === current ? 'add_class' : 'remove_class']('selected');
+        const reveal = () => {
+            if (this.selectedKey !== current.key || !this.resultScroll)
+                return;
+            const {y, height} = current.widget.get_allocation();
+            this.resultScroll.get_vadjustment().clamp_page(y, y + height);
+        };
+        if (current.widget.get_allocated_height() > 1)
+            reveal();
+        else {
+            const id = current.widget.connect('size-allocate', () => {
+                current.widget.disconnect(id);
+                reveal();
+            });
         }
     }
 
     _results() {
+        const focus = this.win.get_focus();
+        const focusedKey = this.results?.find(r => r.widget === focus)?.key;
+        const clipKey = [...this.focusTargets].find(([, w]) => w === focus)?.[0];
         this.area.get_children().filter(c => c !== this.search).forEach(c => c.destroy());
+        this.focusTargets.clear();
         const q = this.query;
         const found = !q ? [] : [
-            ...this.tabs.filter(t => t.name.toLowerCase().includes(q)).map(t => ({tile: t.icon, title: t.name, run: () => this._show(t), here: true})),
-            ...this.actions.filter(a => !isCard(a) && a.name.toLowerCase().includes(q)).map(a => ({tile: a.icon, title: a.name, run: () => this._use(a), here: true})),
-            ...[...this.rows].flatMap(([a, rows]) => rows.filter(r => rowText(r).includes(q)).map(r => ({tile: a.icon, ...r}))),
+            ...this.tabs.filter(t => t.name.toLowerCase().includes(q)).map(t => ({key: t, tile: t.icon, title: t.name, run: () => this._show(t), here: true})),
+            ...this.actions.filter(a => !isCard(a) && a.name.toLowerCase().includes(q)).map(a => ({key: a, tile: a.icon, title: a.name, run: () => this._use(a), here: true})),
+            ...this.info.flatMap(a => (this.rows.get(a) ?? []).filter(r => rowText(r).includes(q)).map(r => ({tile: a.icon, ...r}))),
         ];
         const copies = q && this.clipboardOn ? this.history.items.filter(i => searchText(i).includes(q)) : [];
-        this.first = found.length ? () => this._runRow(found[0]) : copies.length ? () => this._copy(copies[0]) : null;
-        if (found.length || copies.length)
-            this._list([...found.map(r => this._line(r)), ...copies.map(i => this._clip(i))]);
-        else
+        this.results = found.slice(0, 60).map(r => ({key: r.key, widget: this._line(r), activate: () => this._runRow(r)}));
+        for (const item of copies.slice(0, 60 - this.results.length))
+            this.results.push({key: item.id, widget: this._clip(item), activate: () => this._copy(item)});
+        if (this.results.length)
+            this.resultScroll = this._list(this.results.map(r => r.widget));
+        if (this.loadingRows?.size && q)
+            this._say(`Searching ${[...this.loadingRows].map(a => a.name).join(', ')}…`);
+        else if (!this.results.length)
             this._say(q ? 'Nothing matches.' : 'Search features, projects, ports and what you copied.');
         this.area.show_all();
+        this._selectResult(Math.max(0, this.results.findIndex(r => r.key === this.selectedKey)));
+        const restore = this.focusTargets.get(clipKey) ?? this.results.find(r => r.key === focusedKey)?.widget;
+        restore?.grab_focus();
     }
 
     _list(rows) {
@@ -475,6 +569,7 @@ export class Panel {
             max_content_height: VIEW_H - 40});
         scroll.add(box);
         this.area.add(scroll);
+        return scroll;
     }
 
     // --- clipboard ---
@@ -507,11 +602,25 @@ export class Panel {
             b.connect('clicked', () => { this.filter = id; this._show(this.view); });
             chips.add(b);
         }
-        const clear = new Gtk.Button({label: 'Clear', relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Remove everything that is not pinned',
-            sensitive: all.some(i => !i.pinned)});
-        clear.connect('clicked', () => this.history.clear());
-        chips.pack_end(clear, false, false, 0);
         this.area.add(chips);
+        const clear = new Gtk.Button({label: 'Clear all unpinned…', relief: Gtk.ReliefStyle.NONE, halign: Gtk.Align.END,
+            sensitive: all.some(i => !i.pinned)});
+        clear.connect('clicked', () => {
+            this._clear();
+            const ids = new Set(this.history.items.filter(i => !i.pinned).map(i => i.id));
+            this.confirmClear = true;
+            this._say(`Clear ${ids.size} unpinned ${ids.size === 1 ? 'item' : 'items'} across all clipboard categories?`);
+            const buttons = addClass(new Gtk.Box({spacing: 8, halign: Gtk.Align.END}), 'empty-actions');
+            const cancel = new Gtk.Button({label: 'Cancel'}), confirm = new Gtk.Button({label: 'Clear all unpinned'});
+            cancel.connect('clicked', () => this._show(this.view));
+            confirm.connect('clicked', () => { this.history.clear(ids); this._show(this.view); });
+            buttons.add(cancel);
+            buttons.add(confirm);
+            this.area.add(buttons);
+            this.area.show_all();
+            cancel.grab_focus();
+        });
+        this.area.add(clear);
         this._list(items.map(i => this._clip(i)));
     }
 
@@ -534,7 +643,15 @@ export class Panel {
             this._openMenu(item, b, null);
             return true;
         });
-        return b;
+        const row = addClass(new Gtk.Box(), 'clip-row');
+        row.pack_start(b, true, true, 0);
+        const more = addClass(new Gtk.Button({label: '⋯', tooltip_text: 'Clipboard item actions', relief: Gtk.ReliefStyle.NONE}), 'clip-more');
+        more.get_accessible().set_name('Clipboard item actions');
+        more.connect('clicked', () => this._openMenu(item, more, null));
+        row.add(more);
+        this.focusTargets.set(item.id, b);
+        this.focusTargets.set(`menu:${item.id}`, more);
+        return row;
     }
 
     // A small picture of what was copied.
@@ -569,6 +686,18 @@ export class Panel {
         return dot;
     }
 
+    _saveClip(change) {
+        try {
+            change();
+            this.clipError.hide();
+            return true;
+        } catch (e) {
+            this.clipError.label = `Could not save clipboard change. ${e.message}`;
+            this.clipError.show();
+            return false;
+        }
+    }
+
     _openMenu(item, card, ev) {
         const menu = this.menu = addClass(new Gtk.Menu(), 'qa-menu');
         menu.attach_to_widget(card, null);
@@ -590,9 +719,9 @@ export class Panel {
         }
         gap();
         add(item.note ? 'Edit note' : 'Add note', () => this._editNote(item));
-        add(item.pinned ? 'Unpin' : 'Pin', () => this.history.setPinned(item, !item.pinned));
+        add(item.pinned ? 'Unpin' : 'Pin', () => this._saveClip(() => this.history.setPinned(item, !item.pinned)));
         gap();
-        add('Delete', () => this.history.remove(item));
+        add('Delete', () => this._saveClip(() => this.history.remove(item)));
         menu.connect('deactivate', () => {
             // After the chosen item has run and the focus is back.
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
@@ -616,8 +745,8 @@ export class Panel {
         this.editing = item;
         const entry = new Gtk.Entry({text: item.note ?? ''});
         const done = save => {
-            if (save)
-                this.history.setNote(item, entry.text);
+            if (save && !this._saveClip(() => this.history.setNote(item, entry.text)))
+                return;
             this._show(this.view);
         };
         entry.connect('activate', () => done(true));

@@ -1,6 +1,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+import {EDITORS, loadConfig} from './config.js';
+
 const has = cmd => GLib.find_program_in_path(cmd) !== null;
 
 // The island shows every notification too.
@@ -53,7 +55,10 @@ export function folder(value) {
 export const openUri = uri => Gio.AppInfo.launch_default_for_uri(uri, null);
 
 export function openEditor(dir) {
-    const cmd = ['code', 'cursor', 'codium', 'zed', 'subl', 'webstorm', 'goland', 'idea'].find(has);
+    const preferred = loadConfig().editor;
+    const cmd = preferred || EDITORS.find(has);
+    if (preferred && !has(preferred))
+        throw new Error(`Could not find ${preferred}. Choose a project editor in Settings.`);
     if (!cmd)
         throw new Error('No editor found. Use "Run a command" instead.');
     spawn([cmd, dir]);

@@ -184,15 +184,15 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
 
 // Small picture of the panel for the settings window: info cards are tabs, quick actions
 // are in the bottom row. On the sides it hangs a bit lower, so its curves show.
-const PREVIEW_W = 330, PREVIEW_H = 178;
-const previewTop = side => side === 'top' ? 0 : 40;
+const PREVIEW_W = 330, PREVIEW_H = 122;
+const previewTop = side => side === 'top' ? 0 : 16;
 export const previewHeight = side => PREVIEW_H + (side === 'top' ? 28 : 2 * previewTop(side));
 function previewSpots({width, side, clipboard}, actions) {
     const left = (side === 'left' ? 0 : side === 'right' ? width - PREVIEW_W : (width - PREVIEW_W) / 2) + 14, inner = PREVIEW_W - 28;
     const tabs = [...actions.filter(a => a.card), ...clipboard ? [{name: 'Clipboard', icon: 'history'}] : []];
     const quick = actions.filter(a => !a.card);
-    const tabW = Math.min(48, (inner - 66) / Math.max(1, tabs.length)), quickW = Math.min(90, inner / Math.max(1, quick.length));
-    const tab = i => ({x: left + i * tabW, y: 6, w: tabW, h: 36}), low = i => ({x: left + i * quickW, y: PREVIEW_H - 32, w: quickW, h: 24});
+    const tabW = Math.min(48, (inner - 44) / Math.max(1, tabs.length)), quickW = Math.min(90, inner / Math.max(1, quick.length));
+    const tab = i => ({x: left + i * tabW, y: 21, w: tabW, h: 36}), low = i => ({x: left + i * quickW, y: PREVIEW_H - 32, w: quickW, h: 24});
     return {left, inner, tabs, tab, quick, low, items: actions.map(a => a.card ? tab(tabs.indexOf(a)) : low(quick.indexOf(a)))};
 }
 export function hitPreview(x, y, s, actions) {
@@ -227,19 +227,13 @@ export function drawPanelPreview(cr, s, actions) {
         cr.showText(name);
     });
     if (tabs.length)
-        bar(tab(0).x + 8, 42, tab(0).w - 16, 2, 1);
-    ['search', 'settings', 'x'].forEach((icon, i) => paintIcon(cr, icon, left + inner - 52 + i * 21, 18, 13, ink, 0.62));
-    const ai = tabs[0]?.type === 'ai', rows = quick.length ? 3 : 4;
-    for (let i = 0; i < rows; i++) {
-        const y = 58 + i * 29;
-        if (ai && ['claude', 'codex', 'antigravity'][i])
-            paintIcon(cr, ['claude', 'codex', 'antigravity'][i], left + 8, y + 2, 13, ink, 1);
-        bar(left + (ai ? 22 : 2), y, [58, 44, 70, 50][i], 5, 0.3);
-        bar(left + inner - 26, y, 24, 5, 0.3);
-        if (ai) {
-            bar(left + 2, y + 14, inner - 4, 4, 0.12);
-            bar(left + 2, y + 14, (inner - 4) * [0.8, 0.6, 0.25, 0.4][i], 4, 1);
-        }
+        bar(tab(0).x + 8, 57, tab(0).w - 16, 2, 1);
+    ['settings', 'x'].forEach((icon, i) => paintIcon(cr, icon, left + inner - 31 + i * 21, 18, 13, ink, 0.62));
+    for (const [caption, y] of [['Feature tabs', 15], ['Quick actions', PREVIEW_H - 36]]) {
+        text(cr, caption, 11, true);
+        grey(cr, theme.ink, 0.85);
+        cr.moveTo(left, y);
+        cr.showText(caption);
     }
     quick.forEach((a, i) => {
         const q = low(i), name = fit(cr, a.name, 10, false, q.w - 26);

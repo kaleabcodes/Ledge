@@ -23,6 +23,16 @@ h.setNote(h.items[0], 'Train tickets');
 check('note names it and search finds it', titleOf(h.items[0]) === 'Train tickets' && searchText(h.items[0]).includes('train'));
 const pinned = `${dir}/data/pinned.json`;
 check('nothing on disk without a pin', !GLib.file_test(pinned, GLib.FileTest.EXISTS));
+GLib.mkdir_with_parents(dir, 0o700);
+GLib.file_set_contents(`${dir}/data`, 'storage unavailable');
+let pinFailed = false;
+try {
+    h.setPinned(h.items[0], true);
+} catch {
+    pinFailed = true;
+}
+check('failed pin stays available and unpinned', pinFailed && !h.items[0].pinned && h.items[0].note === 'Train tickets');
+GLib.unlink(`${dir}/data`);
 h.setPinned(h.items[0], true);
 h.setPinned(h.items[1], true);
 const mode = f => new TextDecoder().decode(GLib.spawn_command_line_sync(`stat -c %a ${GLib.shell_quote(f)}`)[1]).trim();
