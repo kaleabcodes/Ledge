@@ -114,6 +114,7 @@ export function loadConfig() {
     return {
         openOn: c.openOn === 'hover' ? 'hover' : 'click',
         autoHide: c.autoHide === true,
+        warnings: c.warnings !== false,
         size: Object.hasOwn(SIZES, c.size) ? c.size : 'medium',
         theme: THEMES.includes(c.theme) ? c.theme : 'system',
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),

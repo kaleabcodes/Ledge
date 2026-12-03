@@ -29,7 +29,7 @@ Version: $VERSION
 Architecture: all
 Maintainer: kaleabcodes <noreply@kaleabcodes.dev>
 Depends: gjs, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.6), gir1.2-rsvg-2.0, xwayland
-Recommends: libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
+Recommends: jq, libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
 Section: utils
 Priority: optional
 Description: Quick actions on the edge of your screen

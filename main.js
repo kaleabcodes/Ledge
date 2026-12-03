@@ -12,7 +12,7 @@ const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, checkServers, aiLive, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {CARDS, checkServers, aiLive, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
 const {APP_ID} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -45,6 +45,14 @@ function run(action) {
 // Most urgent first: a server that is down, the timer, then AI tokens today.
 let usage = null;
 const aiOn = () => tab.visible.some(a => a.type === 'ai');
+function checkLimits() {
+    try {
+        if (aiOn() && tab.config.warnings)
+            announceLimits(usage);
+    } catch (e) {
+        logError(e, 'Limit warnings');
+    }
+}
 function updateLive() {
     const ai = aiOn() ? aiLive(usage) : [];
     const t = timerLive();
@@ -54,6 +62,7 @@ async function pollUsage() {
     if (aiOn())
         usage = await aiUsage().catch(() => null);
     updateLive();
+    checkLimits();
 }
 
 const downNow = new Set();
@@ -88,7 +97,10 @@ app.connect('command-line', (_a, cmd) => {
         // New percentages show at once, without rescanning the logs.
         GLib.mkdir_with_parents(GLib.path_get_dirname(limitsPath), 0o700);
         limitsMonitor = Gio.File.new_for_path(limitsPath).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
-        limitsMonitor.connect('changed', () => updateLive());
+        limitsMonitor.connect('changed', () => {
+            updateLive();
+            checkLimits();
+        });
         pollUsage();
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 300, () => {
             pollUsage();

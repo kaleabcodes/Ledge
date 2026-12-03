@@ -42,3 +42,65 @@ export function setShortcut(binding) {
     }
     Gio.Settings.sync();
 }
+
+// Claude Code gives its plan limits only to its status line command. This puts our
+// script there; the script then runs whatever command was set before.
+const dataDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'quick-access']);
+const script = GLib.build_filenamev([dataDir, 'claude-statusline.sh']);
+const previous = GLib.build_filenamev([dataDir, 'previous-statusline.sh']);
+const claudeDir = GLib.getenv('CLAUDE_CONFIG_DIR') ?? GLib.build_filenamev([GLib.get_home_dir(), '.claude']);
+const claudeFile = GLib.build_filenamev([claudeDir, 'settings.json']);
+const isFile = p => GLib.file_test(p, GLib.FileTest.EXISTS);
+const readText = p => new TextDecoder().decode(GLib.file_get_contents(p)[1]);
+const isOurs = settings => settings.statusLine?.command?.includes('/quick-access/claude-statusline.sh') ?? false;
+
+function readClaude() {
+    if (!isFile(claudeFile))
+        return {};
+    const settings = JSON.parse(readText(claudeFile)); // throws rather than overwrite a broken file
+    if (settings === null || typeof settings !== 'object' || Array.isArray(settings))
+        throw new Error('Claude settings.json has an unexpected format');
+    return settings;
+}
+
+export const hasClaude = () => GLib.file_test(claudeDir, GLib.FileTest.IS_DIR);
+export function getClaudeLimits() {
+    try {
+        return isOurs(readClaude()) && isFile(script);
+    } catch {
+        return false;
+    }
+}
+export function setClaudeLimits(on) {
+    const settings = readClaude();
+    if (on) {
+        if (!GLib.find_program_in_path('jq'))
+            throw new Error('Install jq first: sudo apt install jq');
+        GLib.mkdir_with_parents(dataDir, 0o700);
+        if (!isOurs(settings)) {
+            const old = settings.statusLine?.command;
+            if (old)
+                GLib.file_set_contents(previous, old);
+            else if (isFile(previous))
+                GLib.unlink(previous);
+            if (isFile(claudeFile) && !isFile(`${claudeFile}.before-quick-access`)) {
+                Gio.File.new_for_path(claudeFile).copy(Gio.File.new_for_path(`${claudeFile}.before-quick-access`),
+                    Gio.FileCopyFlags.NONE, null, null);
+            }
+        }
+        GLib.file_set_contents(script, readText(GLib.build_filenamev([here, 'claude-statusline.sh'])));
+        GLib.chmod(script, 0o755);
+        settings.statusLine = {...settings.statusLine, type: 'command',
+            command: /^[\w./-]+$/.test(script) ? script : GLib.shell_quote(script)};
+    } else {
+        if (!isOurs(settings))
+            return;
+        if (isFile(previous))
+            settings.statusLine.command = readText(previous);
+        else
+            delete settings.statusLine;
+    }
+    // Keeps the file's permissions, and follows a symlink.
+    Gio.File.new_for_path(claudeFile).replace_contents(new TextEncoder().encode(`${JSON.stringify(settings, null, 2)}\n`),
+        null, false, Gio.FileCreateFlags.NONE, null);
+}

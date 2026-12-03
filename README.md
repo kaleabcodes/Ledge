@@ -35,7 +35,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ### Claude plan limits
 
-Claude Code gives its limit percentages only to its status line command. To show them, copy `claude-statusline.sh` to `~/.local/share/quick-access/` and set it as `statusLine.command` in `~/.claude/settings.json`. To keep an existing status line, save its command in `~/.local/share/quick-access/previous-statusline.sh`.
+Claude Code gives its limit percentages only to its status line command. Turn on **Settings > AI limits > Show Claude percentage** to add `claude-statusline.sh` there. It needs `jq`. The status line you already had keeps running, `settings.json` is backed up to `settings.json.before-quick-access`, and turning the switch off puts your old status line back.
 
 ## Test and package
 
@@ -43,6 +43,7 @@ Claude Code gives its limit percentages only to its status line command. To show
 mkdir -p /tmp/qa/config
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config gjs -m tests/smoke.js /tmp/qa
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js
+tests/limits.sh
 packaging/build-deb.sh   # writes dist/quick-access_0.1.0_all.deb
 ```
 

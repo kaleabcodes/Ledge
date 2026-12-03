@@ -7,7 +7,8 @@ import Gtk from 'gi://Gtk?version=4.0';
 import {APP_ID, MAX_ACTIONS, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
 import {CY, W, draw, dialRadius, hit} from './draw.js';
-import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut} from './system.js';
+import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
+    hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
 const config = loadConfig();
 const save = () => saveConfig(config);
@@ -273,6 +274,28 @@ export function buildWindow(app) {
     showShortcut();
     look.add(shortcut);
     page.add(look);
+
+    const ai = new Adw.PreferencesGroup({title: 'AI limits'});
+    const warn = new Adw.SwitchRow({title: 'Warn near a limit', subtitle: 'At 80%, 90% and 100%, while AI usage is on your dial',
+        active: config.warnings});
+    warn.connect('notify::active', () => { config.warnings = warn.active; save(); });
+    ai.add(warn);
+    const explain = 'Adds a status line script to Claude Code. Your current one keeps working, and settings.json is backed up.';
+    const claude = new Adw.SwitchRow({title: 'Show Claude percentage', active: getClaudeLimits(), sensitive: hasClaude(),
+        subtitle: hasClaude() ? explain : 'Claude Code was not found on this computer'});
+    claude.connect('notify::active', () => {
+        if (claude.active === getClaudeLimits())
+            return;
+        try {
+            setClaudeLimits(claude.active);
+            claude.subtitle = explain;
+        } catch (e) {
+            claude.subtitle = e.message;
+            claude.active = getClaudeLimits();
+        }
+    });
+    ai.add(claude);
+    page.add(ai);
     page.add(more);
 
     const quit = new Adw.PreferencesGroup();

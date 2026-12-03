@@ -140,6 +140,45 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath) {
     };
 }
 
+const WARN_AT = [100, 90, 80];
+// Limits that crossed a warning level since last time. `warned` remembers, per
+// window, the level already announced; it is updated here.
+export function newWarnings(limits, warned) {
+    const out = [];
+    for (const [tool, name] of [['claude', 'Claude'], ['codex', 'Codex']]) {
+        for (const l of limits[tool]) {
+            const level = WARN_AT.find(n => l.used >= n);
+            if (!level || !l.resets)
+                continue;
+            const key = `${tool} ${l.title}`, old = warned[key];
+            // Reset times can shift a little; a later one means a new window.
+            if (old && l.resets < old.resets + 3600 && old.level >= level)
+                continue;
+            warned[key] = {level, resets: l.resets};
+            const at = GLib.DateTime.new_from_unix_local(Math.floor(l.resets)).format('%a %H:%M');
+            out.push({icon: tool, title: `${name} ${l.title.toLowerCase()}: ${Math.floor(l.used)}%`,
+                text: level === 100 ? `Limit reached, resets ${at}` : `Resets ${at}`});
+        }
+    }
+    return out;
+}
+
+const warnedPath = GLib.build_filenamev([CONFIG_DIR, 'data', 'warned.json']);
+export function announceLimits(usage) {
+    let warned = {};
+    try {
+        warned = JSON.parse(readText(warnedPath)) ?? {};
+    } catch {
+        // nothing announced yet
+    }
+    const list = newWarnings(planLimits(usage), warned);
+    if (!list.length)
+        return;
+    GLib.mkdir_with_parents(GLib.path_get_dirname(warnedPath), 0o700);
+    GLib.file_set_contents(warnedPath, JSON.stringify(warned));
+    list.forEach(w => notify(w.title, w.text, w.icon));
+}
+
 // For the island: each tool's fullest limit, or today's tokens when there is no limit.
 export function aiLive(usage) {
     const limits = planLimits(usage);
