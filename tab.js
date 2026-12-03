@@ -3,7 +3,7 @@ import Gtk from 'gi://Gtk?version=3.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
-import {W, H, CY, DRAG_X, draw, edgeMargin, hit, inputRect} from './draw.js';
+import {draw, edgeMargin, hit, hubSpot, inputRect, windowSize} from './draw.js';
 import {SIZES, loadConfig, loadState, saveState, watch} from './config.js';
 
 const DRAG_THRESHOLD = 6, OPEN_MS = 380, CLOSE_MS = 220, MESSAGE_MS = 3500, SNAP_MS = 260, CLOSE_DELAY = 350, CLICK_CLOSE_DELAY = 2000, HIDE_DELAY = 1500;
@@ -111,8 +111,18 @@ export class EdgeTab {
         return SIZES[this.config.size];
     }
 
+    _winSize() {
+        return windowSize(this.side).map(v => Math.round(v * this.k));
+    }
+
+    // Screen position of the X.
+    _hub() {
+        const [x, y] = hubSpot(this.side);
+        return [this.x + x * this.k, this.y + y * this.k];
+    }
+
     _resize() {
-        const [w, h] = [Math.round(W * this.k), Math.round(H * this.k)];
+        const [w, h] = this._winSize();
         this.win.set_size_request(w, h);
         this.win.resize(w, h);
     }
@@ -123,8 +133,9 @@ export class EdgeTab {
 
     // Where a card should open.
     get anchor() {
-        return {light: this.light, area: this._area(), side: this.side, gap: Math.round(44 * this.k) + 14,
-            centerY: this._target(this._area())[1] + CY * this.k};
+        const area = this._area(), [x, y] = this._target(area), [w, h] = this._winSize();
+        return {light: this.light, area, side: this.side, gap: Math.round(44 * this.k) + 14,
+            centerX: x + w / 2, centerY: y + h / 2};
     }
 
     get light() {
@@ -139,11 +150,7 @@ export class EdgeTab {
         const oldCount = this.count, oldSize = this.k;
         this.config = loadConfig();
         const s = loadState();
-        if (oldSize !== this.k) {
-            this._resize();
-            this.place();
-        }
-        if (!this.dragging && (s.side !== this.side || s.rel !== this.rel || oldCount !== this.count)) {
+        if (!this.dragging && (s.side !== this.side || s.rel !== this.rel || oldCount !== this.count || oldSize !== this.k)) {
             Object.assign(this, s);
             this.place();
         }
@@ -243,7 +250,7 @@ export class EdgeTab {
             return;
         if (this.dragging) {
             this.dragging = false;
-            this._drop(rx);
+            this._drop(rx, ry);
         } else if (p.target !== null && p.target === this._hit(x, y)) {
             this._click(p.target);
         }
@@ -325,7 +332,7 @@ export class EdgeTab {
     _updateInput() {
         const region = new Cairo.Region();
         region.unionRectangle(this.dragging
-            ? {x: 0, y: 0, width: Math.round(W * this.k), height: Math.round(H * this.k)}
+            ? {x: 0, y: 0, width: this._winSize()[0], height: this._winSize()[1]}
             : Object.fromEntries(Object.entries(inputRect(this)).map(([key, v]) => [key, Math.round(v * this.k)])));
         this.win.input_shape_combine_region(region);
     }
@@ -334,37 +341,44 @@ export class EdgeTab {
     _area() {
         const d = Gdk.Display.get_default();
         const m = this._placed
-            ? d.get_monitor_at_point(this.x + W * this.k / 2, this.y + CY * this.k)
+            ? d.get_monitor_at_point(...this._hub().map(Math.round))
             : d.get_primary_monitor() ?? d.get_monitor(0);
         return m.get_workarea();
     }
 
     _target(a) {
         const m = edgeMargin(this.count) * this.k;
-        const cy = a.y + m + this.rel * (a.height - 2 * m);
-        return [this.side === 'left' ? a.x : a.x + a.width - Math.round(W * this.k), cy - CY * this.k];
+        const [w, h] = this._winSize();
+        if (this.side === 'top') // the work area starts below GNOME's top bar
+            return [a.x + m + this.rel * (a.width - 2 * m) - w / 2, a.y];
+        return [this.side === 'left' ? a.x : a.x + a.width - w, a.y + m + this.rel * (a.height - 2 * m) - h / 2];
     }
 
     place() {
         if (this.dragging)
             return;
         this._stop('move');
+        this._resize();
         this._move(...this._target(this._area()));
         this._placed = true;
         if (this.win.get_realized())
             this._updateInput();
     }
 
-    // Snap to whichever side is nearer to the pointer.
-    _drop(rx) {
+    // Snap to the nearest of the left, right and top edges.
+    _drop(rx, ry) {
         const a = this._area();
-        const oldSide = this.side;
-        this.side = rx < a.x + a.width / 2 ? 'left' : 'right';
+        const [hx, hy] = this._hub();
+        const distance = {left: rx - a.x, right: a.x + a.width - rx, top: ry - a.y};
+        this.side = Object.keys(distance).reduce((best, s) => distance[s] < distance[best] ? s : best);
         const m = edgeMargin(this.count) * this.k;
-        this.rel = clamp((this.y + CY * this.k - a.y - m) / (a.height - 2 * m), 0, 1);
-        // The tab sits at the other end of the window after a side change.
-        if (oldSide !== this.side)
-            this._move(this.x + (this.side === 'left' ? 1 : -1) * (2 * DRAG_X - W) * this.k, this.y);
+        this.rel = this.side === 'top'
+            ? clamp((hx - a.x - m) / (a.width - 2 * m), 0, 1)
+            : clamp((hy - a.y - m) / (a.height - 2 * m), 0, 1);
+        // The window may have another shape now: keep the X where it was dropped.
+        this._resize();
+        const [x, y] = hubSpot(this.side);
+        this._move(hx - x * this.k, hy - y * this.k);
         const [fx, fy] = [this.x, this.y], [tx, ty] = this._target(a);
         this._updateInput();
         saveState({side: this.side, rel: this.rel});

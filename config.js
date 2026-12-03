@@ -36,6 +36,7 @@ export const TYPES = {
 };
 
 export const SIZES = {small: 1, medium: 1.2, large: 1.4};
+export const SIDES = ['left', 'right', 'top'];
 export const THEMES = ['system', 'dark', 'light'];
 
 function projectsDir() {
@@ -126,7 +127,7 @@ export const saveConfig = c => write('config.json', c);
 export function loadState() {
     const s = read('state.json');
     return {
-        side: s.side === 'left' ? 'left' : 'right',
+        side: SIDES.includes(s.side) ? s.side : 'right',
         rel: Number.isFinite(s.rel) ? Math.max(0, Math.min(1, s.rel)) : 0.6,
     };
 }

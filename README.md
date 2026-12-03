@@ -1,6 +1,6 @@
 # Quick Access
 
-A small island on the left or right edge of the screen for Ubuntu (GNOME, Wayland). Click it and it grows into a dial of quick actions and info cards. It is a normal desktop app, not a GNOME extension.
+A small island on the left, right or top edge of the screen for Ubuntu (GNOME, Wayland). Click it and it grows into a dial of quick actions and info cards. It is a normal desktop app, not a GNOME extension.
 
 ## Run
 

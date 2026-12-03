@@ -71,8 +71,8 @@ function iconWidget(name) {
 }
 
 export class Card {
-    constructor(action, {light, area, side, centerY, gap = 58, onClosed}) {
-        Object.assign(this, {action, area, side, centerY, gap, onClosed});
+    constructor(action, {light, area, side, centerX, centerY, gap = 58, onClosed}) {
+        Object.assign(this, {action, area, side, centerX, centerY, gap, onClosed});
         this.query = '';
         applyCss(light);
 
@@ -156,12 +156,14 @@ export class Card {
         this.onClosed();
     }
 
-    // Beside the closed tab, kept on screen.
+    // Beside the closed tab (below it on top), kept on screen.
     _place() {
         const [w, h] = this.win.get_size();
         const a = this.area;
-        const x = this.side === 'left' ? a.x + this.gap : a.x + a.width - this.gap - w;
-        const y = Math.round(Math.max(a.y + 8, Math.min(this.centerY - h / 2, a.y + a.height - h - 8)));
+        const keep = (v, lo, hi) => Math.round(Math.max(lo, Math.min(v, hi)));
+        const x = this.side === 'top' ? keep(this.centerX - w / 2, a.x + 8, a.x + a.width - w - 8)
+            : this.side === 'left' ? a.x + this.gap : a.x + a.width - this.gap - w;
+        const y = this.side === 'top' ? a.y + this.gap : keep(this.centerY - h / 2, a.y + 8, a.y + a.height - h - 8);
         if (x !== this._x || y !== this._y) {
             [this._x, this._y] = [x, y];
             this.win.move(x, y);

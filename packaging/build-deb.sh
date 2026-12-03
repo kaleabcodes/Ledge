@@ -33,6 +33,6 @@ Recommends: jq, libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
 Section: utils
 Priority: optional
 Description: Quick actions on the edge of your screen
- A small tab on the left or right edge that opens configurable actions.
+ A small tab on the left, right or top edge that opens configurable actions.
 D
 dpkg-deb --root-owner-group --build "$ROOT" "dist/quick-access_${VERSION}_all.deb"

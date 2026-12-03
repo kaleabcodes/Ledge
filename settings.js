@@ -4,9 +4,9 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import {APP_ID, MAX_ACTIONS, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
+import {APP_ID, MAX_ACTIONS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
-import {CY, W, draw, dialRadius, hit} from './draw.js';
+import {draw, dialRadius, hit, windowSize} from './draw.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
@@ -155,9 +155,13 @@ export function buildWindow(app) {
     const look_ = {hovered: null};
     const previewState = () => ({...look_, side: loadState().side, open: 1, count: shown().length,
         light: config.theme === 'system' ? !Adw.StyleManager.get_default().dark : config.theme === 'light'});
-    // The dial is drawn in its own W x 2*CY space, flush with the preview's side.
+    // The dial is drawn in its own window space, flush with the preview's edge.
     const k = () => SIZES[config.size];
-    const offset = () => [loadState().side === 'left' ? 0 : preview.get_width() - W * k(), preview.get_height() / 2 - CY * k()];
+    const offset = () => {
+        const {side} = loadState(), [w, h] = windowSize(side).map(v => v * k());
+        return side === 'top' ? [(preview.get_width() - w) / 2, 0]
+            : [side === 'left' ? 0 : preview.get_width() - w, (preview.get_height() - h) / 2];
+    };
     preview.set_draw_func((_w, cr) => {
         cr.translate(...offset());
         cr.scale(k(), k());
@@ -191,7 +195,7 @@ export function buildWindow(app) {
 
     // Actions
     const shown = () => config.actions.filter(a => a.enabled);
-    const onTab = new Adw.PreferencesGroup({title: 'On your dial', description: `Up to ${MAX_ACTIONS}, from top to bottom`});
+    const onTab = new Adw.PreferencesGroup({title: 'On your dial', description: `Up to ${MAX_ACTIONS}, in this order`});
     const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
     const edit = a => editAction(win, a, n => { config.actions[config.actions.indexOf(a)] = n; changed(); });
     onTab.header_suffix = iconButton('plus', 'Add your own action', () =>
@@ -235,7 +239,8 @@ export function buildWindow(app) {
         rows.forEach(([g, r]) => g.add(r));
         more.visible = off.length > 0;
         look_.hovered = null;
-        preview.set_content_height(Math.round(2 * (dialRadius(shown().length) + 30) * k()));
+        const R = dialRadius(shown().length);
+        preview.set_content_height(Math.round((loadState().side === 'top' ? R + 60 : 2 * (R + 30)) * k()));
         preview.queue_draw();
     };
     refresh();
@@ -253,8 +258,8 @@ export function buildWindow(app) {
         row.connect('notify::active', () => onChange(row.active));
         look.add(row);
     };
-    combo('Screen side', ['Left', 'Right'], loadState().side === 'left' ? 0 : 1,
-        i => { saveState({...loadState(), side: i ? 'right' : 'left'}); preview.queue_draw(); });
+    combo('Screen side', ['Left', 'Right', 'Top'], SIDES.indexOf(loadState().side),
+        i => { saveState({...loadState(), side: SIDES[i]}); refresh(); });
     const sizes = Object.keys(SIZES);
     combo('Size', ['Small', 'Medium', 'Large'], sizes.indexOf(config.size),
         i => { config.size = sizes[i]; save(); refresh(); });
