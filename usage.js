@@ -1,6 +1,7 @@
-// Worker process: totals Claude Code and Codex token use per day from their local logs.
+// Worker process: totals token use per day from the local logs of Claude Code, Codex, OpenCode and Copilot.
 // Reads only token counts, dates and Codex's own limit figure; prints JSON.
-// Nothing is sent anywhere. Usage: gjs -m usage.js <claude-projects-dir> <codex-sessions-dir>
+// Nothing is sent anywhere. Usage: gjs -m usage.js '{"claude": <projects dir>, "codex": <sessions dir>,
+// "opencode": <database>, "copilot": <database>}'; leave one out to skip it.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
@@ -73,8 +74,32 @@ function codex(dir) {
     return {days: perDay(entries.values()), limit};
 }
 
-const exists = dir => GLib.file_test(dir, GLib.FileTest.IS_DIR);
-print(JSON.stringify({
-    claude: exists(ARGV[0]) ? claude(ARGV[0]) : null,
-    codex: exists(ARGV[1]) ? codex(ARGV[1]) : null,
-}));
+// Token counts from a database, opened read-only. The query gives [time in ms, tokens].
+function database(path, query) {
+    const code = 'import json,sqlite3,sys,urllib.parse as u\n' +
+        'c=sqlite3.connect("file:"+u.quote(sys.argv[1])+"?mode=ro",uri=True)\n' +
+        'print(json.dumps(c.execute(sys.argv[2],(int(sys.argv[3]),)).fetchall()))';
+    const p = Gio.Subprocess.new(['python3', '-I', '-c', code, path, query, `${ms[0]}`],
+        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+    const [, out] = p.communicate_utf8(null, null);
+    return {days: perDay(JSON.parse(out).filter(([time]) => time >= ms[0]).map(([time, tokens]) => ({time, tokens: tokens ?? 0})))};
+}
+const opencode = path => database(path, `select time_created, coalesce(json_extract(data, '$.tokens.input'), 0)
+    + coalesce(json_extract(data, '$.tokens.output'), 0) + coalesce(json_extract(data, '$.tokens.reasoning'), 0)
+    from session_message where type = 'assistant' and time_created >= ?`);
+const copilot = path => database(path, `select cast(strftime('%s', created_at) as integer) * 1000, coalesce(input_tokens, 0)
+    - coalesce(cache_read_tokens, 0) + coalesce(output_tokens, 0)
+    from assistant_usage_events where cast(strftime('%s', created_at) as integer) * 1000 >= ?`);
+
+const out = {};
+for (const [name, read] of Object.entries({claude, codex, opencode, copilot})) {
+    const path = JSON.parse(ARGV[0])[name];
+    if (!path || !GLib.file_test(path, GLib.FileTest.EXISTS))
+        continue;
+    try {
+        out[name] = read(path);
+    } catch (e) {
+        printerr(`${name}: ${e.message}`); // a version that stores it differently
+    }
+}
+print(JSON.stringify(out));

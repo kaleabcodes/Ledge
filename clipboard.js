@@ -1,0 +1,190 @@
+// Clipboard history, newest first. Kept in memory; only pinned items are saved.
+import Gdk from 'gi://Gdk?version=3.0';
+import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=3.0';
+import {CONFIG_DIR} from './config.js';
+
+const MAX_ITEMS = 50, MAX_IMAGES = 10, MAX_TEXT = 1_000_000, MAX_PIXELS = 20_000_000;
+const DATA = GLib.build_filenamev([CONFIG_DIR, 'data']);
+const PINNED = GLib.build_filenamev([DATA, 'pinned.json']);
+const PINS = GLib.build_filenamev([DATA, 'pins']);
+// Password managers add this type to what they copy.
+const SECRET = /password|concealed|secret/i;
+
+// What kind of item is this text?
+export function classify(text) {
+    const t = text.trim();
+    if (/^https?:\/\/\S+$/i.test(t))
+        return 'link';
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) || /^(rgb|hsl)a?\([\d\s.,%/]+\)$/i.test(t))
+        return 'color';
+    return 'text';
+}
+
+const pathOf = uri => Gio.File.new_for_uri(uri).get_path();
+const baseName = uri => GLib.path_get_basename(pathOf(uri) ?? uri);
+
+export function titleOf(item) {
+    if (item.note)
+        return item.note;
+    if (item.type === 'files')
+        return item.files.length > 1 ? `${item.files.length} files` : baseName(item.files[0]);
+    if (item.type === 'image')
+        return `${item.image.get_width()} × ${item.image.get_height()}`;
+    return item.text.trim().replace(/\s+/g, ' ').slice(0, 200);
+}
+export const searchText = item => [item.note, item.text, item.type, ...(item.files ?? []).map(baseName)]
+    .filter(Boolean).join(' ').toLowerCase();
+
+export class ClipboardHistory {
+    // enabled(): false pauses recording. onChange(): the list changed.
+    constructor({enabled, onChange = () => {}}) {
+        Object.assign(this, {enabled, onChange});
+        this.items = [];
+        this._load();
+    }
+
+    watch() {
+        this.clip = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+        this.clip.connect('owner-change', () => {
+            if (this.enabled())
+                this._capture();
+        });
+    }
+
+    _capture() {
+        // A newer copy makes answers for an older one useless.
+        const turn = this._turn = (this._turn ?? 0) + 1;
+        const then = f => (_c, value) => {
+            if (turn === this._turn && value && this.enabled())
+                f(value);
+        };
+        this.clip.request_targets(then(atoms => {
+            const names = atoms.map(String); // GJS turns Gdk.Atom into a string
+            if (names.some(n => SECRET.test(n)))
+                return;
+            const has = re => names.some(n => re.test(n));
+            if (has(/^(text\/uri-list|x-special\/gnome-copied-files)$/)) {
+                this.clip.request_uris(then(uris => uris.length && this.add({type: 'files', files: uris})));
+            } else if (has(/^(UTF8_STRING|STRING|text\/plain)/)) {
+                this.clip.request_text(then(text => {
+                    if (text.trim() && text.length <= MAX_TEXT)
+                        this.add({type: classify(text), text});
+                }));
+            } else if (has(/^image\//)) {
+                this.clip.request_image(then(image => {
+                    if (image.get_width() * image.get_height() <= MAX_PIXELS)
+                        this.add({type: 'image', image});
+                }));
+            }
+        }));
+    }
+
+    add(data) {
+        const key = `${data.type} ${data.text ?? data.files?.join('\n') ??
+            GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, data.image.read_pixel_bytes())}`;
+        const old = this.items.find(i => i.key === key); // copied again: move to the front
+        const item = old ?? {...data, key, id: GLib.uuid_string_random()};
+        item.time = Date.now();
+        this.items = [item, ...this.items.filter(i => i !== item)];
+        let images = 0, count = 0;
+        this.items = this.items.filter(i => i.pinned ||
+            (++count <= MAX_ITEMS && (i.type !== 'image' || ++images <= MAX_IMAGES)));
+        this.onChange();
+    }
+
+    remove(item) {
+        this.items = this.items.filter(i => i !== item);
+        this._changed(item);
+    }
+
+    // Pinned items stay.
+    clear() {
+        this.items = this.items.filter(i => i.pinned);
+        this.onChange();
+    }
+
+    setPinned(item, pinned) {
+        item.pinned = pinned;
+        this._changed({pinned: true});
+    }
+
+    setNote(item, note) {
+        item.note = note.trim();
+        this._changed(item);
+    }
+
+    // Puts an item back on the clipboard.
+    copy(item) {
+        if (item.type === 'image') {
+            this.clip.set_image(item.image);
+        } else if (item.type === 'files') {
+            // GTK3 cannot offer files from JavaScript; wl-copy can. Otherwise copy the paths.
+            if (GLib.find_program_in_path('wl-copy')) {
+                const p = Gio.Subprocess.new(['wl-copy', '--type', 'text/uri-list'], Gio.SubprocessFlags.STDIN_PIPE);
+                p.communicate_utf8_async(`${item.files.join('\r\n')}\r\n`, null, null);
+            } else {
+                this.copyPath(item);
+            }
+        } else {
+            this.clip.set_text(item.text, -1);
+        }
+    }
+
+    copyPath(item) {
+        this.clip.set_text(item.files.map(u => pathOf(u) ?? u).join('\n'), -1);
+    }
+
+    // --- pinned items on disk, readable only by this user ---
+    _changed(item) {
+        if (item.pinned)
+            this._save();
+        this.onChange();
+    }
+
+    _save() {
+        try {
+            GLib.mkdir_with_parents(PINS, 0o700);
+            const pinned = this.items.filter(i => i.pinned);
+            const keep = new Set(pinned.map(i => `${i.id}.png`));
+            for (const i of pinned.filter(x => x.type === 'image')) {
+                const file = GLib.build_filenamev([PINS, `${i.id}.png`]);
+                if (!GLib.file_test(file, GLib.FileTest.EXISTS)) {
+                    i.image.savev(file, 'png', [], []);
+                    GLib.chmod(file, 0o600);
+                }
+            }
+            const list = Gio.File.new_for_path(PINS).enumerate_children('standard::name', 0, null);
+            for (let f = list.next_file(null); f; f = list.next_file(null)) {
+                if (!keep.has(f.get_name()))
+                    GLib.unlink(GLib.build_filenamev([PINS, f.get_name()]));
+            }
+            const data = pinned.map(({image: _image, ...rest}) => rest);
+            Gio.File.new_for_path(PINNED).replace_contents(new TextEncoder().encode(JSON.stringify(data)),
+                null, false, Gio.FileCreateFlags.PRIVATE, null);
+        } catch (e) {
+            logError(e, 'Could not save pinned items');
+        }
+    }
+
+    _load() {
+        if (!GLib.file_test(PINNED, GLib.FileTest.EXISTS))
+            return;
+        try {
+            for (const i of JSON.parse(new TextDecoder().decode(GLib.file_get_contents(PINNED)[1]))) {
+                try {
+                    if (i.type === 'image')
+                        i.image = GdkPixbuf.Pixbuf.new_from_file(GLib.build_filenamev([PINS, `${GLib.path_get_basename(i.id)}.png`]));
+                    this.items.push(i);
+                } catch (e) {
+                    logError(e, 'Skipping a pinned image');
+                }
+            }
+        } catch (e) {
+            logError(e, 'Could not read pinned items');
+        }
+    }
+}
+export {baseName, pathOf};

@@ -11,7 +11,7 @@ export const CONFIG_DIR = GLib.getenv('QUICK_ACCESS_CONFIG_DIR') ??
 // value: label for the extra field, or null when the type needs none.
 // card: built-in info card; always in the list, switched on or off.
 export const TYPES = {
-    ai: {label: 'Claude and Codex, daily and weekly', value: null, card: true, name: 'AI usage', icon: 'sparkles'},
+    ai: {label: 'Limits of Claude, Codex, Antigravity and more', value: null, card: true, name: 'AI usage', icon: 'sparkles'},
     projects: {label: 'Open projects quickly', value: 'Folder', card: true, name: 'Projects', icon: 'folder'},
     ports: {label: 'What is using each port', value: null, card: true, name: 'Ports', icon: 'plug'},
     docker: {label: 'Containers: start, stop, logs', value: null, card: true, name: 'Docker', icon: 'container'},
@@ -34,6 +34,9 @@ export const TYPES = {
     compose: {label: 'Start Docker Compose', value: 'Folder'},
     port: {label: 'Free a port (stops its process)', value: 'Port'},
 };
+
+// AI tools whose use can be shown.
+export const PROVIDERS = {claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', copilot: 'Copilot', opencode: 'OpenCode'};
 
 export const SIZES = {small: 1, medium: 1.2, large: 1.4};
 export const SIDES = ['left', 'right', 'top'];
@@ -115,6 +118,9 @@ export function loadConfig() {
     return {
         openOn: c.openOn === 'hover' ? 'hover' : 'click',
         autoHide: c.autoHide === true,
+        clipboard: c.clipboard !== false,
+        aiOff: Array.isArray(c.aiOff) ? c.aiOff.filter(k => Object.hasOwn(PROVIDERS, k))
+            : ['cursor'], // it uses a login token, so it has to be switched on
         warnings: c.warnings !== false,
         size: Object.hasOwn(SIZES, c.size) ? c.size : 'medium',
         theme: THEMES.includes(c.theme) ? c.theme : 'system',

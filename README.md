@@ -1,12 +1,12 @@
 # Quick Access
 
-A small island on the left, right or top edge of the screen for Ubuntu (GNOME, Wayland). Click it and it grows into a dial of quick actions and info cards. It is a normal desktop app, not a GNOME extension.
+A small island on the left, right or top edge of the screen for Ubuntu (GNOME, Wayland). Click it and it grows into a panel with your info cards and quick actions. It is a normal desktop app, not a GNOME extension.
 
 ## Run
 
 ```bash
 ./main.js              # start
-./main.js --toggle     # open or close the dial
+./main.js --toggle     # open or close the panel
 ./main.js --open ai    # open a card directly
 ./main.js --settings   # settings (or right-click the island)
 ./main.js --quit
@@ -16,10 +16,16 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ## Features
 
-- Cards: AI usage (Claude and Codex), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
+- Cards: AI usage (Claude, Codex, Antigravity, Cursor, Copilot, OpenCode), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
 - Your own actions: open an app, folder or link, or run a command
-- Up to 6 on the dial, each switched on or off in settings
+- Up to 6 in the panel, each switched on or off in settings
 - Live activity on the closed island, dark and white themes, three sizes
+
+### Panel and clipboard history
+
+On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days. Just type to search features, projects, ports and copies. In the clipboard, click an item to copy it and right-click for notes, pin, open and delete.
+
+History records only while "Clipboard history" is on in Settings. It stays in memory (50 items, 10 of them images) and is gone when the app quits. Pinned items are saved unencrypted in `~/.config/quick-access/data`, readable only by you. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
 
 ## How it works
 
@@ -28,10 +34,24 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 | `main.js`, `tab.js` | The island window (GTK 3 on XWayland, because GNOME does not let Wayland apps place their own windows) |
 | `draw.js`, `icons.js` | Layout, drawing and icons |
 | `card.js`, `cards.js` | Card window and card data |
+| `ports.js` | Who owns each port: Node, code, databases, Docker, apps, system |
+| `panel.js`, `clipboard.js` | Panel and clipboard history |
 | `actions.js` | Quick actions |
 | `settings.js`, `system.js` | Settings app (GTK 4, libadwaita), start at login, keyboard shortcut |
 | `usage.js` | Counts Claude Code and Codex tokens from local logs |
 | `claude-statusline.sh` | Optional: saves Claude plan limit percentages |
+
+### AI providers
+
+| Tool | Shows | Comes from |
+|---|---|---|
+| Claude | 5 hour and weekly limit, tokens | Status line (see below), local logs |
+| Codex | Weekly limit, tokens | Local logs |
+| Antigravity | Limits | Its own `agy -p /usage` command, at most every 15 minutes. It uses no quota |
+| Cursor | Monthly limit | Its own server, with the login token of the Cursor app or CLI. Off until you switch it on |
+| Copilot CLI, OpenCode | Tokens | Their local databases, read-only, through `python3` |
+
+Cursor is the only one that needs a login token. When it is on, the app reads the token read-only, sends it only to `api2.cursor.sh`, at most every 15 minutes, and never saves or logs it. That address is unofficial and may stop working. The app reads no other login tokens and no cookies.
 
 ### Claude plan limits
 
@@ -43,10 +63,11 @@ Claude Code gives its limit percentages only to its status line command. Turn on
 mkdir -p /tmp/qa/config
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config gjs -m tests/smoke.js /tmp/qa
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js
+QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
 packaging/build-deb.sh   # writes dist/quick-access_0.1.0_all.deb
 ```
 
 ## Credits
 
-Icons from [Lucide](https://lucide.dev) (ISC, see `LICENSE-lucide`). The Claude and Codex logos are trademarks of Anthropic and OpenAI, used only to label their usage.
+Icons from [Lucide](https://lucide.dev) (ISC, see `LICENSE-lucide`). Logos of the AI tools belong to their owners and only label their usage; the Antigravity, Cursor, Copilot and OpenCode ones are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).

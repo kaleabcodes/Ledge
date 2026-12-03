@@ -3,25 +3,27 @@ import Gtk from 'gi://Gtk?version=3.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
-import {draw, edgeMargin, hit, hubSpot, inputRect, windowSize} from './draw.js';
+import {draw, edgeMargin, hubSpot, inputRect, windowSize} from './draw.js';
 import {SIZES, loadConfig, loadState, saveState, watch} from './config.js';
 
-const DRAG_THRESHOLD = 6, OPEN_MS = 380, CLOSE_MS = 220, MESSAGE_MS = 3500, SNAP_MS = 260, CLOSE_DELAY = 350, CLICK_CLOSE_DELAY = 2000, HIDE_DELAY = 1500;
+const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
 const easeOut = t => 1 - (1 - t) ** 3;
 // Goes slightly past the end and settles, like a spring.
 const spring = t => 1 + 2.1 * (t - 1) ** 3 + 1.1 * (t - 1) ** 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export class EdgeTab {
-    constructor({run, onSettings}) {
-        Object.assign(this, {run, onSettings}, loadState());
+    // onOpen: show or hide the panel.
+    constructor({onOpen, onSettings}) {
+        Object.assign(this, {onOpen, onSettings}, loadState());
         this.config = loadConfig();
-        this.open = this.hide = this.near = this.message = 0;
+        this.hide = this.near = this.message = 0;
         this.live = this.note = null;
         this.hidden = false;
         this._desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
-        this.expanded = this.pinned = this.dragging = this.inside = false;
-        this.hovered = this.press = this.glide = null;
+        this.dragging = this.inside = false;
+        this.press = null;
+        this.hovered = false;
         this.x = this.y = 0;
         this._ticks = {};
 
@@ -35,7 +37,7 @@ export class EdgeTab {
 
         this.win.connect('draw', (_w, cr) => {
             cr.scale(this.k, this.k);
-            draw(cr, this, this.visible);
+            draw(cr, this);
             cr.$dispose();
             return true;
         });
@@ -67,10 +69,6 @@ export class EdgeTab {
         this._desktop.connect('changed::color-scheme', () => this.win.queue_draw());
         this._monitor = watch(() => this.reload());
         this._scheduleHide();
-    }
-
-    get count() {
-        return this.visible.length;
     }
 
     get visible() {
@@ -115,7 +113,7 @@ export class EdgeTab {
         return windowSize(this.side).map(v => Math.round(v * this.k));
     }
 
-    // Screen position of the X.
+    // Screen position of the circle while dragging.
     _hub() {
         const [x, y] = hubSpot(this.side);
         return [this.x + x * this.k, this.y + y * this.k];
@@ -128,7 +126,23 @@ export class EdgeTab {
     }
 
     _hit(x, y) {
-        return hit(x / this.k, y / this.k, this);
+        const r = inputRect(this);
+        x = x / this.k - r.x;
+        y = y / this.k - r.y;
+        return x >= 0 && y >= 0 && x <= r.width && y <= r.height;
+    }
+
+    // Hidden while the panel takes its place.
+    setCovered(covered) {
+        this.inside = false;
+        this._hover(false);
+        this.win.visible = !covered;
+        if (!covered) {
+            this._quietUntil = GLib.get_monotonic_time() + 500000; // hover mode: do not reopen at once
+            this.win.move(this.x, this.y);
+            this._updateInput();
+            this._scheduleHide();
+        }
     }
 
     // Where a card should open.
@@ -147,14 +161,14 @@ export class EdgeTab {
 
     // Settings were saved: apply them live.
     reload() {
-        const oldCount = this.count, oldSize = this.k;
+        const oldSize = this.k;
         this.config = loadConfig();
         const s = loadState();
-        if (!this.dragging && (s.side !== this.side || s.rel !== this.rel || oldCount !== this.count || oldSize !== this.k)) {
+        if (!this.dragging && (s.side !== this.side || s.rel !== this.rel || oldSize !== this.k)) {
             Object.assign(this, s);
             this.place();
         }
-        this._hover(null);
+        this._hover(false);
         this._setHidden(false);
         this._scheduleHide();
         this._updateInput();
@@ -164,8 +178,7 @@ export class EdgeTab {
 
     destroy() {
         this._monitor.cancel();
-        this._cancelClose();
-        this._stop('open'); this._stop('move'); this._stop('hide'); this._stop('glide'); this._stop('near'); this._stop('message');
+        this._stop('move'); this._stop('hide'); this._stop('near'); this._stop('message');
         if (this._messageId)
             GLib.source_remove(this._messageId);
         this._messageId = 0;
@@ -175,37 +188,29 @@ export class EdgeTab {
         this.win.destroy();
     }
 
-    // Keyboard shortcut: stays open until used or toggled again.
-    toggle() {
-        this.pinned = !this.expanded;
-        this.setExpanded(this.pinned);
-    }
-
     // --- pointer ---
     enter() {
         this.inside = true;
-        this._cancelClose();
         this._setHidden(false);
-        // Closing changes the input shape, which can send a false "enter".
+        // Coming back changes the input shape, which can send a false "enter".
         if (!this.dragging && this.config.openOn === 'hover' && GLib.get_monotonic_time() > (this._quietUntil ?? 0))
-            this.setExpanded(true);
+            this.onOpen();
     }
 
     leave() {
         this.inside = false;
-        this._hover(null);
-        if (!this.press)
-            this._scheduleClose();
+        this._hover(false);
+        this._scheduleHide();
     }
 
     pressAt(x, y, rx, ry) {
         this._stop('move');
-        this.press = {target: this._hit(x, y), rx, ry, dx: rx - this.x, dy: ry - this.y};
+        this.press = {on: this._hit(x, y), rx, ry, dx: rx - this.x, dy: ry - this.y};
     }
 
     motionTo(x, y, rx, ry) {
         const p = this.press;
-        if (p?.target === 'main' && !this.dragging &&
+        if (p?.on && !this.dragging &&
             Math.hypot(rx - p.rx, ry - p.ry) > DRAG_THRESHOLD) {
             this.dragging = true;
             this._updateInput();
@@ -218,29 +223,16 @@ export class EdgeTab {
         this._hover(this._hit(x, y));
     }
 
-    // The highlight glides from one icon to the next.
-    _hover(target) {
-        if (target === this.hovered)
+    // The island comes out a little under the pointer.
+    _hover(on) {
+        if (on === this.hovered)
             return;
-        const from = this.glide;
-        const gliding = typeof target === 'number' && typeof this.hovered === 'number';
-        const near = target === 'main' ? 1 : 0, oldNear = this.near;
-        if (near !== oldNear) {
-            this._animate('near', 200, t => {
-                this.near = oldNear + (near - oldNear) * t;
-                this.win.queue_draw();
-            }, spring);
-        }
-        this.hovered = target;
-        this._stop('glide');
-        this.glide = typeof target === 'number' ? target : null;
-        if (gliding) {
-            this._animate('glide', 130, t => {
-                this.glide = from + (target - from) * t;
-                this.win.queue_draw();
-            });
-        }
-        this.win.queue_draw();
+        this.hovered = on;
+        const from = this.near, to = on ? 1 : 0;
+        this._animate('near', 200, t => {
+            this.near = from + (to - from) * t;
+            this.win.queue_draw();
+        }, spring);
     }
 
     release(x, y, rx, ry) {
@@ -251,58 +243,11 @@ export class EdgeTab {
         if (this.dragging) {
             this.dragging = false;
             this._drop(rx, ry);
-        } else if (p.target !== null && p.target === this._hit(x, y)) {
-            this._click(p.target);
+        } else if (p.on && this._hit(x, y)) {
+            this.onOpen();
         }
         if (!this.inside)
-            this._scheduleClose();
-    }
-
-    _click(target) {
-        const opening = target === 'main' && !this.expanded;
-        const action = this.visible[target];
-        this.pinned = false;
-        if (!opening)
-            this._quietUntil = GLib.get_monotonic_time() + 400000;
-        this.setExpanded(opening);
-        if (target !== 'main')
-            this.run(action);
-    }
-
-    // --- open / close ---
-    setExpanded(expanded) {
-        if (this.expanded === expanded)
-            return;
-        this.expanded = expanded;
-        if (expanded)
-            this._setHidden(false);
-        else
             this._scheduleHide();
-        this._updateInput();
-        const from = this.open, to = expanded ? 1 : 0;
-        this._animate('open', expanded ? OPEN_MS : CLOSE_MS, t => {
-            this.open = from + (to - from) * t;
-            this.win.queue_draw();
-        }, expanded ? spring : easeOut);
-    }
-
-    _scheduleClose() {
-        this._cancelClose();
-        this._closeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
-            this.config.openOn === 'click' ? CLICK_CLOSE_DELAY : CLOSE_DELAY, () => {
-            this._closeId = 0;
-            if (!this.pinned && !this.inside && !this.press) {
-                this.setExpanded(false);
-                this._scheduleHide();
-            }
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _cancelClose() {
-        if (this._closeId)
-            GLib.source_remove(this._closeId);
-        this._closeId = 0;
     }
 
     // Auto-hide: slide to a thin strip when idle.
@@ -323,7 +268,7 @@ export class EdgeTab {
             GLib.source_remove(this._hideId);
         this._hideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_DELAY, () => {
             this._hideId = 0;
-            if (this.config.autoHide && !this.expanded && !this.inside && !this.press && !this._messageId)
+            if (this.config.autoHide && !this.inside && !this.press && !this._messageId)
                 this._setHidden(true);
             return GLib.SOURCE_REMOVE;
         });
@@ -347,7 +292,7 @@ export class EdgeTab {
     }
 
     _target(a) {
-        const m = edgeMargin(this.count) * this.k;
+        const m = edgeMargin(this.side) * this.k;
         const [w, h] = this._winSize();
         if (this.side === 'top') // the work area starts below GNOME's top bar
             return [a.x + m + this.rel * (a.width - 2 * m) - w / 2, a.y];
@@ -371,11 +316,11 @@ export class EdgeTab {
         const [hx, hy] = this._hub();
         const distance = {left: rx - a.x, right: a.x + a.width - rx, top: ry - a.y};
         this.side = Object.keys(distance).reduce((best, s) => distance[s] < distance[best] ? s : best);
-        const m = edgeMargin(this.count) * this.k;
+        const m = edgeMargin(this.side) * this.k;
         this.rel = this.side === 'top'
             ? clamp((hx - a.x - m) / (a.width - 2 * m), 0, 1)
             : clamp((hy - a.y - m) / (a.height - 2 * m), 0, 1);
-        // The window may have another shape now: keep the X where it was dropped.
+        // The window may have another shape now: keep the circle where it was dropped.
         this._resize();
         const [x, y] = hubSpot(this.side);
         this._move(hx - x * this.k, hy - y * this.k);

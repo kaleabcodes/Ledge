@@ -12,7 +12,9 @@ const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, checkServers, aiLive, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {CARDS, ai, checkServers, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {ClipboardHistory} = await import('./clipboard.js');
+const {Panel} = await import('./panel.js');
 const {APP_ID} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -26,7 +28,7 @@ const app = new Gtk.Application({
 let tab = null, card = null, serverDown = false, limitsMonitor = null;
 
 // Same icon again closes its card.
-function run(action) {
+function run(action, startTab = null) {
     if (!Object.hasOwn(CARDS, action.type)) {
         runAction(action);
         return;
@@ -35,7 +37,7 @@ function run(action) {
     card?.close();
     if (same)
         return;
-    const opened = new Card(action, {...tab.anchor, onClosed: () => {
+    const opened = new Card(action, {...tab.anchor, startTab, onClosed: () => {
         if (card === opened)
             card = null;
     }});
@@ -54,15 +56,36 @@ function checkLimits() {
     }
 }
 function updateLive() {
-    const ai = aiOn() ? aiLive(usage) : [];
+    const tools = aiOn() ? aiLive(usage) : [];
     const t = timerLive();
-    tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : ai.length ? ai : null);
+    tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : tools.length ? tools : null);
 }
 async function pollUsage() {
     if (aiOn())
         usage = await aiUsage().catch(() => null);
     updateLive();
+    panel?.refresh();
     checkLimits();
+}
+
+let panel = null;
+const clipboardOn = () => tab.config.clipboard;
+const history = new ClipboardHistory({enabled: clipboardOn, onChange: () => panel?.refresh()});
+function togglePanel() {
+    if (panel) {
+        panel.close();
+        return;
+    }
+    card?.close();
+    const {area, side, centerX, centerY, light} = tab.anchor;
+    panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
+        aiRows: () => aiRows(usage),
+        onSettings: openSettings,
+        onClosed: () => {
+            panel = null;
+            tab.setCovered(false);
+        }});
+    tab.setCovered(true);
 }
 
 const downNow = new Set();
@@ -91,7 +114,8 @@ app.connect('command-line', (_a, cmd) => {
     }
     if (!tab) {
         app.hold();
-        tab = new EdgeTab({run, onSettings: openSettings});
+        tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
+        history.watch();
         timer.onChange = updateLive;
         island.announce = note => tab.announce(note);
         // New percentages show at once, without rescanning the logs.
@@ -101,6 +125,7 @@ app.connect('command-line', (_a, cmd) => {
             updateLive();
             checkLimits();
         });
+        ai.off = tab.config.aiOff;
         pollUsage();
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 300, () => {
             pollUsage();
@@ -108,7 +133,9 @@ app.connect('command-line', (_a, cmd) => {
         });
         tab.onReload = () => {
             pollServers().catch(logError);
-            if (usage === null)
+            const changed = `${ai.off}` !== `${tab.config.aiOff}`;
+            ai.off = tab.config.aiOff;
+            if (usage === null || changed)
                 pollUsage();
         };
         tab.onReload();
@@ -118,7 +145,7 @@ app.connect('command-line', (_a, cmd) => {
         });
     }
     if (args.includes('--toggle'))
-        tab.toggle();
+        togglePanel();
     // --open <type>: open a card directly, e.g. --open ai
     const open = args.indexOf('--open');
     const wanted = open > 0 && tab.config.actions.find(a => a.type === args[open + 1]);

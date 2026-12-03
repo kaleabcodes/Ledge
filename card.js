@@ -7,10 +7,10 @@ import Pango from 'gi://Pango';
 import {CARDS, REFRESH} from './cards.js';
 import {paintIcon} from './icons.js';
 
-const CARD_W = 340, MAX_H = 640, SEARCH_FROM = 9;
+const CARD_W = 340, WIDE = {ports: 420, ai: 420}, MAX_H = 640, SEARCH_FROM = 9;
 
 // ink is white on dark and black on light; paper the reverse.
-const css = (paper, ink) => `
+const css = (paper, ink, red) => `
 .qa-window { background: transparent; }
 .qa { background: ${paper}; color: rgb(${ink}); border-radius: 20px; border: 1px solid rgba(${ink},.14); padding: 8px; }
 .qa * { color: inherit; background: none; border: none; box-shadow: none; text-shadow: none; outline-color: rgba(${ink},.6); }
@@ -21,7 +21,9 @@ const css = (paper, ink) => `
 .qa .note { color: rgba(${ink},.62); font-size: 12px; padding: 8px 10px 6px; }
 .qa .value { font-feature-settings: "tnum"; }
 .qa .stat { font-size: 30px; font-weight: 600; font-feature-settings: "tnum"; }
-.qa .brand { padding: 8px 10px 0 6px; font-weight: 600; }
+.qa .tool { padding: 8px 10px; }
+.qa .name { font-weight: 600; }
+.qa .tool trough, .qa .tool progress { min-width: 10px; }
 .qa .stats { padding: 6px 10px 4px; }
 .qa .row { border-radius: 12px; padding: 2px 4px 2px 10px; min-height: 40px; }
 .qa .row.plain { padding-right: 10px; }
@@ -31,6 +33,8 @@ const css = (paper, ink) => `
 .qa button:disabled { opacity: .35; }
 .qa button.main, .qa button.main:hover { background: none; color: rgb(${ink}); }
 .qa button.sure, .qa button.sure:hover { background: rgb(${ink}); color: ${paper}; padding: 0 10px; font-weight: 600; }
+.qa button.stop, .qa button.stop:hover { color: ${red}; }
+.qa button.stop.sure, .qa button.stop.sure:hover { background: ${red}; color: ${paper}; }
 .qa trough { background: rgba(${ink},.13); border-radius: 3px; min-height: 5px; }
 .qa progress { background: rgb(${ink}); border-radius: 3px; min-height: 5px; }
 .qa entry, .qa textview { background: rgba(${ink},.07); caret-color: rgb(${ink}); }
@@ -38,42 +42,86 @@ const css = (paper, ink) => `
 .qa textview { border-radius: 12px; }
 .qa textview text { caret-color: rgb(${ink}); }
 .qa .hint { color: rgba(${ink},.55); padding-left: 16px; }
+.qa .chips { padding: 4px 4px 2px; }
+.qa .chips button { min-height: 28px; padding: 0 9px; border-radius: 14px; background: rgba(${ink},.07); }
+.qa .chips button:hover { background: rgba(${ink},.14); }
+.qa .chips button.on { background: rgb(${ink}); color: ${paper}; }
+.qa .chips .number { opacity: .65; font-size: 11px; font-feature-settings: "tnum"; }
+.qa .owner { padding: 6px 8px; min-height: 36px; }
+.qa .badge { background: rgba(${ink},.08); border-radius: 10px; min-width: 34px; min-height: 34px; padding: 2px; }
+.qa .owner button.later { opacity: 0; }
+.qa .owner.hover button.later, .qa .owner button.later:focus, .qa .owner button.later.sure { opacity: 1; }
+.qa .owner button.port { min-width: 48px; min-height: 24px; padding: 0 5px; border-radius: 8px; background: rgba(${ink},.08); color: rgb(${ink}); font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
+.qa .owner button.port.web:hover { background: rgb(${ink}); color: ${paper}; }
+.qa .owner button.port.fixed { background: none; }
+.qa .chips.tight button { padding-left: 8px; padding-right: 8px; min-width: 18px; }
+.qa.panel { background: none; border: none; padding: 0; }
+.qa.panel button.view { padding: 5px 2px 5px; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
+.qa.panel button.view label { font-size: 11px; }
+.qa.panel button.view:hover { background: rgba(${ink},.07); }
+.qa.panel button.view.on { color: rgb(${ink}); border-bottom-color: rgb(${ink}); background: none; }
+.qa.panel button.tool-icon { min-width: 32px; min-height: 32px; border-radius: 16px; }
+.qa.panel .area { padding: 8px 0 0; }
+.qa.panel .area entry { margin: 0 0 4px; }
+.qa.panel button.ai { padding: 8px 10px; border-radius: 12px; color: rgb(${ink}); }
+.qa.panel button.ai:hover, .qa.panel button.ai:focus { background: rgba(${ink},.07); }
+.qa.panel button.ai .figure { font-size: 17px; font-weight: 600; font-feature-settings: "tnum"; }
+.qa.panel button.ai trough, .qa.panel button.ai progress { min-height: 6px; min-width: 6px; }
+.qa.panel .line { min-height: 36px; padding: 0 10px; border-radius: 10px; color: rgb(${ink}); }
+.qa.panel button.line:hover, .qa.panel button.line:focus { background: rgba(${ink},.07); }
+.qa.panel .pill { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
+.qa.panel .quick { border-top: 1px solid rgba(${ink},.1); padding-top: 8px; margin-top: 8px; }
+.qa.panel .quick button { min-height: 34px; padding: 0 10px 0 4px; border-radius: 10px; color: rgb(${ink}); }
+.qa.panel button.sure { min-height: 30px; }
+.qa.panel .plain-button { padding: 0 10px; }
+.qa-menu { background: ${paper}; color: rgb(${ink}); border: 1px solid rgba(${ink},.18); border-radius: 12px; padding: 6px; }
+.qa-menu menuitem { color: rgb(${ink}); padding: 7px 14px; border-radius: 8px; }
+.qa-menu menuitem:hover { background: rgba(${ink},.12); color: rgb(${ink}); }
+.qa-menu separator { background: rgba(${ink},.12); min-height: 1px; margin: 4px 8px; }
 .qa scrollbar slider { background: rgba(${ink},.25); border-radius: 4px; min-width: 4px; }`;
 
 const provider = new Gtk.CssProvider();
 let providerAdded = false;
-function applyCss(light) {
-    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51') : css('#262626', '232,232,232')));
+export function applyCss(light) {
+    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51', '#c62828') : css('#262626', '232,232,232', '#ff6b6b')));
     if (!providerAdded)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER);
     providerAdded = true;
 }
 
-const addClass = (w, ...names) => {
+export const addClass = (w, ...names) => {
     names.forEach(n => w.get_style_context().add_class(n));
     return w;
 };
 const WRAP = {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 40};
-const label = (text, cls = null, props = {}) => {
+export const label = (text, cls = null, props = {}) => {
     const l = new Gtk.Label({label: text, xalign: 0, ellipsize: Pango.EllipsizeMode.END, ...props});
     return cls ? addClass(l, cls) : l;
 };
 // Takes the text colour of its button, so it follows hover and "Sure?".
-function iconWidget(name) {
-    const area = new Gtk.DrawingArea({width_request: 30, height_request: 30});
+export function iconWidget(name, size = 17, room = Math.max(30, size)) {
+    const area = new Gtk.DrawingArea({width_request: room, height_request: room});
     area.connect('draw', (w, cr) => {
         const c = w.get_style_context().get_color(w.get_state_flags());
-        paintIcon(cr, name, w.get_allocated_width() / 2, w.get_allocated_height() / 2, 17, [c.red, c.green, c.blue], c.alpha);
+        paintIcon(cr, name, w.get_allocated_width() / 2, w.get_allocated_height() / 2, size, [c.red, c.green, c.blue], c.alpha);
         cr.$dispose();
         return false;
     });
     return area;
 }
 
+export const rowText = r => [r.title, r.sub, ...(r.ports ?? []).map(p => p.port)].filter(Boolean).join(' ').toLowerCase();
+
 export class Card {
-    constructor(action, {light, area, side, centerX, centerY, gap = 58, onClosed}) {
+    constructor(action, {light, area, side, centerX, centerY, gap = 58, startTab = null, onClosed, inside = null}) {
         Object.assign(this, {action, area, side, centerX, centerY, gap, onClosed});
         this.query = '';
+        this.tab = startTab;
+        this.inside = inside;
+        if (inside) {
+            this._embed(inside);
+            return;
+        }
         applyCss(light);
 
         const win = this.win = new Gtk.Window({title: action.name, decorated: false, resizable: false,
@@ -83,7 +131,7 @@ export class Card {
         win.set_keep_above(true);
         win.stick();
 
-        const box = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, width_request: CARD_W}), 'qa');
+        const box = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, width_request: WIDE[action.type] ?? CARD_W}), 'qa');
         const head = addClass(new Gtk.Box({spacing: 2}), 'head');
         head.pack_start(label(action.name, 'title'), true, true, 0);
         head.pack_end(this._button({icon: 'x', tip: 'Close', run: () => this.close(), quiet: true}), false, false, 0);
@@ -105,12 +153,9 @@ export class Card {
             this._filter();
         });
         box.add(this.searchBox);
-        this.scroll = new Gtk.ScrolledWindow({hscrollbar_policy: Gtk.PolicyType.NEVER,
-            propagate_natural_height: true, max_content_height: MAX_H});
-        this.body = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
-        this.scroll.add(this.body);
-        box.add(this.scroll);
-        this.body.add(label('Loading…', 'note'));
+        this.tabBar = addClass(new Gtk.Box({spacing: 4, no_show_all: true}), 'chips');
+        box.add(this.tabBar);
+        box.add(this._scroller(MAX_H));
         win.add(box);
 
         win.connect('size-allocate', () => this._place());
@@ -134,6 +179,29 @@ export class Card {
         this._place();
         win.show_all();
         win.present_with_time(Gtk.get_current_event_time());
+        this._start();
+    }
+
+    // Inside the panel: no window, title or search of its own. inside: {win, box, height}.
+    _embed({win, box, height}) {
+        this.win = win;
+        this.tabBar = addClass(new Gtk.Box({spacing: 4, no_show_all: true}), 'chips');
+        box.add(this.tabBar);
+        box.add(this._scroller(height));
+        this._start();
+    }
+
+    _scroller(height) {
+        this.scroll = new Gtk.ScrolledWindow({hscrollbar_policy: Gtk.PolicyType.NEVER,
+            propagate_natural_height: true, max_content_height: height});
+        this.body = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+        this.scroll.add(this.body);
+        this.body.add(label('Loading…', 'note'));
+        return this.scroll;
+    }
+
+    _start() {
+        const {action} = this;
         this.load();
         const every = REFRESH[action.type];
         if (every) {
@@ -145,7 +213,10 @@ export class Card {
     }
 
     close() {
-        this.win?.destroy();
+        if (this.inside)
+            this._cleanup(); // the panel removes the widgets
+        else
+            this.win?.destroy();
     }
 
     _cleanup() {
@@ -153,7 +224,7 @@ export class Card {
             GLib.source_remove(this._timer);
         this._timer = 0;
         this.win = null;
-        this.onClosed();
+        this.onClosed?.();
     }
 
     // Beside the closed tab (below it on top), kept on screen.
@@ -188,25 +259,7 @@ export class Card {
         this.groups = [];
         if (data.onText)
             this._textArea(data);
-        for (const block of data.blocks ?? []) {
-            const head = addClass(new Gtk.Box({spacing: 4}), 'brand');
-            head.add(iconWidget(block.icon));
-            head.add(label(block.title));
-            this.body.add(head);
-            const stats = addClass(new Gtk.Box({homogeneous: true}), 'stats');
-            for (const s of block.stats) {
-                const b = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
-                b.add(label(s.title, 'quiet'));
-                b.add(label(s.value, 'stat'));
-                b.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, s.bar)), margin_end: 14, margin_top: 2, margin_bottom: 4}));
-                b.add(label(s.sub, 'quiet'));
-                stats.add(b);
-            }
-            this.body.add(stats);
-            this.body.add(this._chart(block.chart));
-            if (block.note)
-                this.body.add(label(block.note, 'note', WRAP));
-        }
+        this.blocks = (data.blocks ?? []).map(block => this._block(block));
         for (const s of data.sections ?? []) {
             if (!s.rows.length && !s.empty)
                 continue;
@@ -215,15 +268,20 @@ export class Card {
                 this.body.add(head);
             if (!s.rows.length)
                 this.body.add(label(s.empty, 'note', WRAP));
-            const rows = s.rows.map(r => ({text: `${r.title} ${r.sub ?? ''}`.toLowerCase(), widget: this._row(r)}));
+            const rows = s.rows.map(r => ({text: rowText(r), widget: this._row(r)}));
             rows.forEach(r => this.body.add(r.widget));
-            this.groups.push({head, rows});
+            this.groups.push({head, rows, tab: s.tab});
         }
         this.status = label(data.note ?? '', 'note', WRAP);
         this.body.add(this.status);
         this.body.show_all();
         this.status.visible = Boolean(data.note);
 
+        this._tabs(data.tabs ?? []);
+        if (this.inside) {
+            this._filter();
+            return;
+        }
         const many = this.groups.reduce((n, g) => n + g.rows.length, 0) >= SEARCH_FROM;
         if (many && !this.searchBox.visible) {
             this.searchBox.show();
@@ -234,11 +292,105 @@ export class Card {
         this._filter();
     }
 
+    // A tool: short lines in the overview, big numbers and a chart when it is chosen.
+    _block(block) {
+        const box = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL}), 'tool');
+        const head = new Gtk.Box({spacing: 10});
+        const badge = addClass(new Gtk.Box({valign: Gtk.Align.START}), 'badge');
+        badge.add(iconWidget(block.icon, 18));
+        head.add(badge);
+        const right = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, valign: Gtk.Align.CENTER});
+        right.add(label(block.title, 'name'));
+        const lines = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3});
+        for (const s of block.stats) {
+            const line = new Gtk.Box({spacing: 10});
+            line.add(label(s.title, 'quiet', {width_chars: 8, max_width_chars: 12}));
+            line.pack_start(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, s.bar)), valign: Gtk.Align.CENTER}), true, true, 0);
+            line.add(label(s.value, 'value', {width_chars: 4, xalign: 1}));
+            line.add(label(s.sub, 'quiet', {width_chars: 14}));
+            lines.add(line);
+        }
+        right.add(lines);
+        if (block.note)
+            right.add(label(block.note, 'quiet', WRAP));
+        head.pack_start(right, true, true, 0);
+        box.add(head);
+        const detail = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+        if (block.stats.length) {
+            const stats = addClass(new Gtk.Box({homogeneous: true}), 'stats');
+            for (const s of block.stats) {
+                const b = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+                b.add(label(s.title, 'quiet'));
+                b.add(label(s.value, 'stat'));
+                b.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, s.bar)), margin_end: 14, margin_top: 2, margin_bottom: 4}));
+                b.add(label(s.sub, 'quiet'));
+                stats.add(b);
+            }
+            detail.add(stats);
+        }
+        if (block.chart)
+            detail.add(this._chart(block.chart));
+        box.add(detail);
+        this.body.add(box);
+        return {id: block.id, box, lines, detail};
+    }
+
+    // One chip per kind that has rows, with how many (or its own text).
+    _tabs(tabs) {
+        this.tabBar.get_children().forEach(c => c.destroy());
+        const count = id => this.groups.filter(g => !id || g.tab === id).reduce((n, g) => n + g.rows.length, 0);
+        const used = tabs.filter(t => t.text ?? count(t.id));
+        if (!used.some(t => t.id === this.tab))
+            this.tab = null;
+        this.tabBar.visible = used.length > 1;
+        this.tabBar.get_style_context()[used.length > 5 ? 'add_class' : 'remove_class']('tight');
+        const chips = [];
+        for (const t of [{id: null, title: 'All'}, ...used]) {
+            const b = new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: t.title});
+            const box = new Gtk.Box({spacing: 5});
+            // As in the panel, only the chosen one shows its name.
+            const name = label(t.title, null, {no_show_all: Boolean(t.icon), visible: !t.icon || t.id === this.tab});
+            if (t.icon)
+                box.add(iconWidget(t.icon, 15, 18));
+            box.add(name);
+            const number = t.text ?? (tabs[0]?.text ? '' : `${count(t.id)}`);
+            // With many tools there is room for one number: the chosen one's.
+            const tight = Boolean(t.icon) && used.length > 5;
+            const figure = number ? addClass(label(number, null, {no_show_all: tight, visible: !tight || t.id === this.tab}), 'number') : null;
+            if (figure)
+                box.add(figure);
+            b.add(box);
+            const ctx = b.get_style_context();
+            if (t.id === this.tab)
+                ctx.add_class('on');
+            b.connect('clicked', () => {
+                this.tab = t.id;
+                for (const c of chips) {
+                    c.ctx[c.id === t.id ? 'add_class' : 'remove_class']('on');
+                    c.name.visible = !c.icon || c.id === t.id;
+                    if (c.tight && c.figure)
+                        c.figure.visible = c.id === t.id;
+                }
+                this._filter();
+            });
+            chips.push({id: t.id, icon: t.icon, name, figure, tight, ctx});
+            b.show_all();
+            this.tabBar.add(b);
+        }
+    }
+
     _filter() {
+        for (const b of this.blocks ?? []) {
+            const alone = this.tab === b.id || this.blocks.length === 1;
+            b.box.visible = !this.tab || this.tab === b.id;
+            b.detail.visible = alone;
+            b.lines.visible = !alone;
+        }
         for (const g of this.groups ?? []) {
+            const shown = !this.tab || g.tab === this.tab;
             let any = false;
             for (const r of g.rows) {
-                r.widget.visible = r.text.includes(this.query);
+                r.widget.visible = shown && r.text.includes(this.query);
                 any ||= r.widget.visible;
             }
             if (g.head)
@@ -317,6 +469,8 @@ export class Card {
     _button({icon, tip, run, confirm, quiet}) {
         const b = new Gtk.Button({tooltip_text: tip, valign: Gtk.Align.CENTER, relief: Gtk.ReliefStyle.NONE});
         b.add(iconWidget(icon));
+        if (icon === 'circle-stop')
+            addClass(b, 'stop');
         // Row buttons are replaced on every render; header ones (quiet) live as long as the window.
         const born = this._renders;
         let sure = false;
@@ -350,6 +504,11 @@ export class Card {
             text.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, r.bar)), margin_top: 4, margin_bottom: 4}));
 
         const row = addClass(new Gtk.Box({spacing: 2}), 'row');
+        if (r.tile) {
+            addClass(row, 'owner');
+            row.add(addClass(new Gtk.Box({valign: Gtk.Align.CENTER, margin_end: 8}), 'badge'));
+            row.get_children()[0].add(iconWidget(r.tile, 16));
+        }
         if (r.run) {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE}), 'main');
             b.add(text);
@@ -360,7 +519,19 @@ export class Card {
         }
         if (!r.buttons?.length)
             addClass(row, 'plain');
-        (r.buttons ?? []).forEach(b => row.pack_start(this._button(b), false, false, 0));
+        (r.buttons ?? []).forEach(b => row.pack_start(r.tile ? addClass(this._button(b), 'later') : this._button(b), false, false, 0));
+        if (r.ports) {
+            // At most two per line, so the name keeps its room.
+            const grid = new Gtk.Grid({row_spacing: 4, column_spacing: 4, valign: Gtk.Align.CENTER, margin_start: 4});
+            r.ports.forEach((p, i) => {
+                const b = addClass(new Gtk.Button({label: `${p.port}`, relief: Gtk.ReliefStyle.NONE, tooltip_text: p.tip,
+                    can_focus: Boolean(p.run)}), 'port', p.run ? 'web' : 'fixed');
+                if (p.run)
+                    b.connect('clicked', () => this._do(p.run, false));
+                grid.attach(b, i % 2, Math.floor(i / 2), 1, 1);
+            });
+            row.pack_start(grid, false, false, 0);
+        }
         if (!r.run && !r.buttons?.length)
             return row;
         // Only rows you can act on light up.

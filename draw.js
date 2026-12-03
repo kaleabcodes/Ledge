@@ -1,5 +1,5 @@
-// Pure layout + Cairo drawing. One black island on the screen edge that changes
-// shape: closed, stretched into a short message, or grown into the dial. No GTK here: the tab (GTK3),
+// Pure layout + Cairo drawing. One island on the screen edge that changes shape: closed,
+// stretched into a short message, or grown into the panel. No GTK here: the tab (GTK3),
 // the settings preview (GTK4) and the tests all use it.
 import {paintIcon} from './icons.js';
 
@@ -10,77 +10,43 @@ const SIDE_SHAPES = {closed: [44, 116, 22, SHOULDER], hidden: [PEEK, 84, 6, 10],
 // On top everything lies down: shallow and wide.
 const TOP_SHAPES = {closed: [40, 160, 20, 20], hidden: [PEEK, 110, 6, 10], message: [72, 280, 30, SHOULDER]};
 const shapesFor = side => side === 'top' ? TOP_SHAPES : SIDE_SHAPES;
-const HUB_X = 27, HUB_R = 20; // the X
-const BAND = 30; // from an icon's centre to the dial's rim
-const PICK_R = 22; // highlight behind the hovered icon
-const SHADOW = 14, LABEL = 150;
-// Distance from the screen edge to the icons; more icons need a bigger dial.
-const radius = count => count <= 4 ? 84 : count === 5 ? 94 : 108;
-export const dialRadius = count => radius(count) + BAND;
-export const W = dialRadius(6) + LABEL;
-export const CY = dialRadius(6) + SHOULDER + SHADOW; // centre of the dial and of the window
+const SHADOW = 14;
+export const W = 264; // room for a message
+export const CY = 180; // centre of the island and of the window
 export const H = 2 * CY;
-export const DRAG_X = W - HUB_X;
-// Closest the centre may get to the top or bottom so the whole dial fits.
-export const edgeMargin = count => dialRadius(count) + SHOULDER;
+export const DRAG_X = W - 27; // the circle while dragging
+// Closest the centre may get to a corner, so the island (and a message on top) fits.
+export const edgeMargin = side => (side === 'top' ? TOP_SHAPES.message[1] : SIDE_SHAPES.closed[1]) / 2 + SHOULDER;
 
 const lerp = (a, b, t) => a + (b - a) * t;
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clamp01 = t => Math.max(0, Math.min(1, t));
 
 // Everything is computed for the right edge, in a W x H space. The left side is
 // mirrored and the top is turned a quarter, so its window is H wide and W high.
 export const windowSize = side => side === 'top' ? [H, W] : [W, H];
 export const toWindow = (side, x, y) => side === 'top' ? [y, W - x] : side === 'left' ? [W - x, y] : [x, y];
-const fromWindow = (side, x, y) => side === 'top' ? [W - y, x] : side === 'left' ? [W - x, y] : [x, y];
-// Where the X (and the circle while dragging) is in the window.
+// Where the circle is in the window while dragging.
 export const hubSpot = side => toWindow(side, DRAG_X, CY);
 
-const spot = (i, count, r, turn = 0) => {
-    const a = Math.PI * (i + 0.5) / count + turn; // 0 = up, PI = down
-    return {x: W - r * Math.sin(a), y: CY - r * Math.cos(a)};
-};
-
-export function layout({open, hide = 0, message = 0, near = 0, count, side}) {
-    const t = clamp01((open - 0.3) / 0.7);
-    const R = dialRadius(count);
+// The island's shape: [depth, length, corner, shoulder].
+function islandShape({side, hide = 0, message = 0, near = 0}) {
     const mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k));
     const shapes = shapesFor(side);
     const closed = mix(shapes.closed, shapes.hidden, hide);
     closed[0] += 5 * near * (1 - hide);
-    return {
-        shape: mix(mix(closed, shapes.message, message), [R, 2 * R, R, SHOULDER], open),
-        items: Array.from({length: count}, (_, i) =>
-            ({t, ...spot(i, count, Math.max(0, lerp(shapes.closed[1] / 2, dialRadius(count), open) - BAND), 0.35 * (1 - t))})),
-    };
-}
-
-// What is under the pointer (window coordinates)? An icon owns its whole slice.
-export function hit(px, py, s) {
-    const [x, y] = fromWindow(s.side, px, py);
-    const dx = W - x, dy = y - CY;
-    if (s.open <= 0.6)
-        return dx >= 0 && dx <= shapesFor(s.side).closed[0] && Math.abs(dy) <= shapesFor(s.side).closed[1] / 2 ? 'main' : null;
-    const d = Math.hypot(dx, dy);
-    if (d <= HUB_X + HUB_R + 4)
-        return 'main';
-    if (dx < 0 || d > dialRadius(s.count) || !s.count)
-        return null;
-    return Math.min(s.count - 1, Math.floor(Math.atan2(dx, -dy) / Math.PI * s.count));
+    return mix(closed, shapes.message, message);
 }
 
 // Area that receives the mouse; everything else is click-through.
-export function inputRect({side, expanded, hidden, count}) {
-    const {closed} = shapesFor(side);
-    const w = expanded ? dialRadius(count) : hidden ? PEEK : closed[0];
-    const half = expanded ? w : closed[1] / 2;
+export function inputRect({side, hidden}) {
+    const {closed} = shapesFor(side), w = hidden ? PEEK : closed[0], half = closed[1] / 2;
     return side === 'top' ? {x: CY - half, y: 0, width: 2 * half, height: w}
         : {x: side === 'left' ? 0 : W - w, y: CY - half, width: w, height: 2 * half};
 }
 
 // Soft greys: no pure black or pure white.
-const DARK = {surface: 0.15, line: 1, hub: 0.25, ink: 0.91, pick: 0.91, pickInk: 0.15};
-const LIGHT = {surface: 0.965, line: 0, hub: 0.88, ink: 0.2, pick: 0.22, pickInk: 0.965};
+const DARK = {surface: 0.15, line: 1, ink: 0.91};
+const LIGHT = {surface: 0.965, line: 0, ink: 0.2};
 
 const grey = (cr, v, a) => cr.setSourceRGBA(v, v, v, a);
 const circle = (cr, x, y, r) => { cr.newSubPath(); cr.arc(x, y, r, 0, 2 * Math.PI); };
@@ -178,45 +144,137 @@ function liveRow(cr, live, x, y, theme, alpha) {
     });
 }
 
-// s: {side, open, hide, near, dragging, hovered, glide, light, live, message, note}
+// Moves the right-edge drawing space (W, CY) to `side`: centre is along that edge,
+// edge is the x of the right edge.
+function toEdge(cr, side, centre, edge = W) {
+    if (side === 'top') {
+        cr.translate(centre - CY, W);
+        cr.rotate(-Math.PI / 2);
+    } else if (side === 'left') {
+        cr.translate(W, centre - CY);
+        cr.scale(-1, 1);
+    } else {
+        cr.translate(edge - W, centre - CY);
+    }
+}
+
+// The panel: the closed island (t 0, around `from`) grown to its full size (t 1, around
+// `centre`). Both are positions along the edge.
+export const PANEL_SHOULDER = SHOULDER;
+export function drawPanel(cr, {side, centre, from = centre, edge, depth, length, t, scale, light}) {
+    cr.save();
+    cr.setOperator(0); // CLEAR
+    cr.paint();
+    cr.setOperator(2); // OVER
+    const shape = shapesFor(side).closed.map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
+    surface(cr, light ? LIGHT : DARK, 1, g => {
+        cr.save();
+        toEdge(cr, side, lerp(from, centre, t), edge);
+        islandPath(cr, shape, g);
+        cr.restore();
+    });
+    cr.restore();
+}
+
+// Small picture of the panel for the settings window: info cards are tabs, quick actions
+// are in the bottom row. On the sides it hangs a bit lower, so its curves show.
+const PREVIEW_W = 330, PREVIEW_H = 178;
+const previewTop = side => side === 'top' ? 0 : 40;
+export const previewHeight = side => PREVIEW_H + (side === 'top' ? 28 : 2 * previewTop(side));
+function previewSpots({width, side, clipboard}, actions) {
+    const left = (side === 'left' ? 0 : side === 'right' ? width - PREVIEW_W : (width - PREVIEW_W) / 2) + 14, inner = PREVIEW_W - 28;
+    const tabs = [...actions.filter(a => a.card), ...clipboard ? [{name: 'Clipboard', icon: 'history'}] : []];
+    const quick = actions.filter(a => !a.card);
+    const tabW = Math.min(48, (inner - 66) / Math.max(1, tabs.length)), quickW = Math.min(90, inner / Math.max(1, quick.length));
+    const tab = i => ({x: left + i * tabW, y: 6, w: tabW, h: 36}), low = i => ({x: left + i * quickW, y: PREVIEW_H - 32, w: quickW, h: 24});
+    return {left, inner, tabs, tab, quick, low, items: actions.map(a => a.card ? tab(tabs.indexOf(a)) : low(quick.indexOf(a)))};
+}
+export function hitPreview(x, y, s, actions) {
+    y -= previewTop(s.side);
+    const i = previewSpots(s, actions).items.findIndex(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+    return i < 0 ? null : i;
+}
+export function drawPanelPreview(cr, s, actions) {
+    const {width, side, light, hovered} = s;
+    const theme = light ? LIGHT : DARK, ink = [theme.ink, theme.ink, theme.ink];
+    const {left, inner, tabs, tab, quick, low, items} = previewSpots(s, actions);
+    const [depth, length] = side === 'top' ? [PREVIEW_H, PREVIEW_W] : [PREVIEW_W, PREVIEW_H];
+    drawPanel(cr, {side, centre: side === 'top' ? width / 2 : previewTop(side) + PREVIEW_H / 2, edge: width, depth, length, t: 1, scale: 1, light});
+    cr.translate(0, previewTop(side));
+    const bar = (x, y, w, h, alpha) => {
+        roundRect(cr, x, y, w, h, h / 2);
+        grey(cr, theme.ink, alpha);
+        cr.fill();
+    };
+    const over = items[hovered];
+    if (over) {
+        roundRect(cr, over.x, over.y, over.w, over.h, 8);
+        grey(cr, theme.ink, 0.1);
+        cr.fill();
+    }
+    tabs.forEach((a, i) => {
+        const t = tab(i), name = fit(cr, a.name, 9, false, t.w - 4), wide = text(cr, name, 9, false).xAdvance;
+        paintIcon(cr, a.icon, t.x + t.w / 2, t.y + 11, 14, ink, i ? 0.62 : 1);
+        text(cr, name, 9, false);
+        grey(cr, theme.ink, i ? 0.62 : 1);
+        cr.moveTo(t.x + (t.w - wide) / 2, t.y + 30);
+        cr.showText(name);
+    });
+    if (tabs.length)
+        bar(tab(0).x + 8, 42, tab(0).w - 16, 2, 1);
+    ['search', 'settings', 'x'].forEach((icon, i) => paintIcon(cr, icon, left + inner - 52 + i * 21, 18, 13, ink, 0.62));
+    const ai = tabs[0]?.type === 'ai', rows = quick.length ? 3 : 4;
+    for (let i = 0; i < rows; i++) {
+        const y = 58 + i * 29;
+        if (ai && ['claude', 'codex', 'antigravity'][i])
+            paintIcon(cr, ['claude', 'codex', 'antigravity'][i], left + 8, y + 2, 13, ink, 1);
+        bar(left + (ai ? 22 : 2), y, [58, 44, 70, 50][i], 5, 0.3);
+        bar(left + inner - 26, y, 24, 5, 0.3);
+        if (ai) {
+            bar(left + 2, y + 14, inner - 4, 4, 0.12);
+            bar(left + 2, y + 14, (inner - 4) * [0.8, 0.6, 0.25, 0.4][i], 4, 1);
+        }
+    }
+    quick.forEach((a, i) => {
+        const q = low(i), name = fit(cr, a.name, 10, false, q.w - 26);
+        paintIcon(cr, a.icon, q.x + 11, q.y + 12, 12, ink, 1);
+        text(cr, name, 10, false);
+        grey(cr, theme.ink, 1);
+        cr.moveTo(q.x + 21, q.y + 15.5);
+        cr.showText(name);
+    });
+}
+
+// s: {side, hide, near, dragging, light, live, message, note}
 // live: up to two {icon, text, progress}, shown while closed. note: {icon, title, text}, with
 // message 0..1 = how far the island has stretched to show it.
-// glide: position of the highlight between icons (may be fractional).
-export function draw(cr, s, actions) {
+export function draw(cr, s) {
     cr.setOperator(0); // CLEAR
     cr.paint();
     cr.setOperator(2); // OVER
     const theme = s.light ? LIGHT : DARK;
     const left = s.side === 'left', onTop = s.side === 'top';
     const at = (x, y) => toWindow(s.side, x, y);
-    const hub = at(DRAG_X, CY);
-    const count = actions.length;
-    const l = layout({...s, count});
-    const ink = v => [v, v, v];
+    const shape = islandShape(s), ink = [theme.ink, theme.ink, theme.ink];
 
     if (s.dragging) {
+        const hub = hubSpot(s.side);
         surface(cr, theme, 1, g => circle(cr, ...hub, 27 + g));
-        paintIcon(cr, s.live?.[0].icon ?? 'zap', ...hub, 23, ink(theme.ink));
+        paintIcon(cr, s.live?.[0].icon ?? 'zap', ...hub, 23, ink);
         return;
     }
 
     surface(cr, theme, 1, g => {
         cr.save();
-        if (left) {
-            cr.translate(W, 0);
-            cr.scale(-1, 1);
-        } else if (onTop) {
-            cr.translate(0, W);
-            cr.rotate(-Math.PI / 2);
-        }
-        islandPath(cr, l.shape, g);
+        toEdge(cr, s.side, CY);
+        islandPath(cr, shape, g);
         cr.restore();
     });
 
-    const message = s.message ?? 0, notOpen = clamp01(1 - s.open * 3);
-    const idle = notOpen * (1 - (s.hide ?? 0)) * clamp01(1 - message * 3);
+    const message = s.message ?? 0;
+    const idle = (1 - (s.hide ?? 0)) * clamp01(1 - message * 3);
     if (idle > 0) {
-        const [x, cy] = at(W - l.shape[0] / 2, CY);
+        const [x, cy] = at(W - shape[0] / 2, CY);
         if (s.live && onTop) {
             liveRow(cr, s.live, x, cy, theme, idle);
         } else if (s.live) {
@@ -231,15 +289,15 @@ export function draw(cr, s, actions) {
                 cr.showText(str);
             });
         } else {
-            paintIcon(cr, 'zap', x, cy, 23, ink(theme.ink), idle);
+            paintIcon(cr, 'zap', x, cy, 23, ink, idle);
         }
     }
-    const said = notOpen * clamp01(message * 2 - 1);
+    const said = clamp01(message * 2 - 1);
     if (said > 0 && s.note) {
         // Left end and middle line of the stretched island.
-        const x = onTop ? CY - l.shape[1] / 2 : left ? 0 : W - l.shape[0], mid = onTop ? l.shape[0] / 2 : CY;
+        const x = onTop ? CY - shape[1] / 2 : left ? 0 : W - shape[0], mid = onTop ? shape[0] / 2 : CY;
         const room = (onTop ? TOP_SHAPES.message[1] : SIDE_SHAPES.message[0]) - 60 - 18;
-        paintIcon(cr, s.note.icon, x + 34, mid, 24, ink(theme.ink), said);
+        paintIcon(cr, s.note.icon, x + 34, mid, 24, ink, said);
         const title = fit(cr, s.note.title, 14, true, room);
         text(cr, title, 14, true);
         grey(cr, theme.ink, said);
@@ -253,42 +311,4 @@ export function draw(cr, s, actions) {
             cr.showText(body);
         }
     }
-    if (s.open <= 0)
-        return;
-    const alpha = clamp01(s.open * 2.5);
-
-    // Highlight, label, icons.
-    const picked = typeof s.hovered === 'number' && s.hovered < count && s.open > 0.6;
-    if (picked) {
-        const p = spot(s.glide ?? s.hovered, count, radius(count));
-        circle(cr, ...at(p.x, p.y), PICK_R);
-        grey(cr, theme.pick, 1);
-        cr.fill();
-    }
-    l.items.forEach((c, i) => {
-        const on = picked && Math.abs((s.glide ?? s.hovered) - i) < 0.5;
-        paintIcon(cr, actions[i].icon, ...at(c.x, c.y), 21, ink(on ? theme.pickInk : theme.ink), c.t);
-    });
-    if (picked) {
-        const full = actions[s.hovered].name;
-        const name = full.length > 16 ? `${full.slice(0, 15).trimEnd()}…` : full;
-        const e = text(cr, name, 13, true), p = spot(s.hovered, count, radius(count));
-        const w = e.xAdvance + 22, h = 28;
-        // Just outside the rim: level with the icon, or below the dial on top.
-        const rim = Math.sqrt(Math.max(0, dialRadius(count) ** 2 - (p.y - CY) ** 2)) + 10;
-        const [px, py] = at(p.x, p.y);
-        const x = onTop ? clamp(px - w / 2, 8, H - w - 8) : left ? rim : W - rim - w;
-        const y = onTop ? dialRadius(count) + 10 + h / 2 : py;
-        surface(cr, theme, 1, g => roundRect(cr, x - g / 2, y - h / 2 - g / 2, w + g, h + g, 9 + Math.max(0, g / 2)));
-        text(cr, name, 13, true);
-        grey(cr, theme.ink, 1);
-        cr.moveTo(x + 11, y + 4.5);
-        cr.showText(name);
-    }
-
-    const onHub = s.hovered === 'main';
-    circle(cr, ...hub, HUB_R);
-    grey(cr, onHub ? theme.pick : theme.hub, alpha);
-    cr.fill();
-    paintIcon(cr, 'x', ...hub, 18, ink(onHub ? theme.pickInk : theme.ink), alpha);
 }

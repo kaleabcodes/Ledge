@@ -2,7 +2,8 @@
 // {sections: [{title, rows: [{title, sub, value, bar, run, buttons}]}], blocks: [{icon, title, stats, chart, note}], note}
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {CONFIG_DIR} from './config.js';
+import {CONFIG_DIR, PROVIDERS} from './config.js';
+import {KINDS, listOwners, parseSockets} from './ports.js';
 import {folder, island, notify, openEditor, openTerminal, openUri} from './actions.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -10,14 +11,15 @@ const base = p => GLib.path_get_basename(p);
 const readText = p => new TextDecoder().decode(GLib.file_get_contents(p)[1]);
 
 // Resolves with stdout; rejects with the error text. Stops after `timeout` seconds.
-export function exec(argv, {cwd, env = {}, timeout = 20} = {}) {
+export function exec(argv, {cwd, env = {}, timeout = 20, input = null} = {}) {
     return new Promise((resolve, reject) => {
         if (!GLib.find_program_in_path(argv[0])) {
             reject(new Error(`${argv[0]} is not installed`));
             return;
         }
         const l = new Gio.SubprocessLauncher({
-            flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+            flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE |
+                (input === null ? 0 : Gio.SubprocessFlags.STDIN_PIPE),
         });
         l.set_cwd(cwd ?? GLib.get_home_dir());
         for (const [k, v] of Object.entries(env))
@@ -29,7 +31,7 @@ export function exec(argv, {cwd, env = {}, timeout = 20} = {}) {
             p.force_exit();
             return GLib.SOURCE_REMOVE;
         });
-        p.communicate_utf8_async(null, null, (_p, res) => {
+        p.communicate_utf8_async(input, null, (_p, res) => {
             if (!late)
                 GLib.source_remove(id);
             try {
@@ -61,6 +63,14 @@ function subfolders(root) {
     return out.sort((a, b) => a.localeCompare(b));
 }
 const exists = (dir, name) => GLib.file_test(GLib.build_filenamev([dir, name]), GLib.FileTest.EXISTS);
+// When a project was last touched: the folder itself or its Git index.
+const lastWork = dir => Math.max(...[dir, `${dir}/.git/index`].map(p => {
+    try {
+        return Gio.File.new_for_path(p).query_info('time::modified', 0, null).get_attribute_uint64('time::modified');
+    } catch {
+        return 0;
+    }
+}));
 const composeFile = dir => ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].some(f => exists(dir, f));
 
 // --- focus timer: lives in the tab process so it keeps running with the card closed ---
@@ -107,12 +117,125 @@ export async function checkServers(value) {
     }));
 }
 
-// {claude: {days}, codex: {days, limit}}; null for a tool that is not installed.
-function aiUsage() {
-    const home = GLib.get_home_dir();
-    return exec(['gjs', '-m', `${here}/usage.js`,
-        `${GLib.getenv('CLAUDE_CONFIG_DIR') ?? `${home}/.claude`}/projects`,
-        `${GLib.getenv('CODEX_HOME') ?? `${home}/.codex`}/sessions`], {timeout: 60}).then(JSON.parse);
+// Supported AI tools. `off` holds the ones switched off in Settings.
+const home = GLib.get_home_dir();
+const PLACES = {
+    claude: `${GLib.getenv('CLAUDE_CONFIG_DIR') ?? `${home}/.claude`}/projects`,
+    codex: `${GLib.getenv('CODEX_HOME') ?? `${home}/.codex`}/sessions`,
+    opencode: `${GLib.get_user_data_dir()}/opencode/opencode.db`,
+    copilot: `${home}/.copilot/session-store.db`,
+};
+export const ai = {off: ['cursor']};
+const aiIds = () => Object.keys(PROVIDERS).filter(k => !ai.off.includes(k));
+
+// Antigravity has no local log of its limits; its own /usage command prints them.
+// That starts no agent turn and uses no quota, but takes some seconds: at most every 15 minutes.
+const agy = {time: 0, limits: [], busy: null};
+export function parseAgy(text) {
+    const groups = JSON.parse(text).command?.data?.groups ?? [];
+    return groups.flatMap(g => (g.buckets ?? []).filter(b => Number.isFinite(b.remaining_fraction) && !b.disabled).map(b => ({
+        title: `${groups.length > 1 ? `${g.name.replace(/ models$/i, '')} ` : ''}${b.window === 'weekly' ? 'Week' : b.window === '5h' ? '5 hours' : b.window}`,
+        used: 100 * (1 - b.remaining_fraction), resets: Date.parse(b.reset_time) / 1000 || null})));
+}
+function antigravity() {
+    const program = GLib.find_program_in_path('agy') ?? [`${home}/.local/bin/agy`].find(p => GLib.file_test(p, GLib.FileTest.IS_EXECUTABLE));
+    if (!program)
+        return null;
+    if (Date.now() - agy.time > 15 * 60000 && !agy.busy) {
+        const dir = `${GLib.get_user_cache_dir()}/quick-access/agy`;
+        GLib.mkdir_with_parents(dir, 0o700); // an empty folder, so no project gets involved
+        agy.busy = exec([program, '-p', '/usage', '--output-format', 'json', '--log-file', `${dir}.log`],
+            {cwd: dir, env: {AGY_CLI_DISABLE_AUTO_UPDATE: 'true'}, timeout: 45}).then(out => {
+            agy.limits = parseAgy(out);
+            agy.error = null;
+        }).catch(e => {
+            agy.error = e.message;
+        }).finally(() => {
+            agy.time = Date.now();
+            agy.busy = null;
+        });
+    }
+    return agy;
+}
+
+// Cursor shares its plan limits only with its own apps, so this asks its server the way they
+// do, with the login token of the Cursor app or CLI. Only after switching it on in Settings.
+// The token goes to api2.cursor.sh and nowhere else: through stdin, never saved or logged.
+const cursor = {time: 0, limits: [], busy: null};
+const CURSOR_DB = `import sqlite3, sys, urllib.request
+c = sqlite3.connect('file:' + urllib.request.pathname2url(sys.argv[1]) + '?mode=ro', uri=True, timeout=3)
+r = c.execute("select value from ItemTable where key = 'cursorAuth/accessToken'").fetchone()
+v = r[0] if r else ''
+print((v.decode() if isinstance(v, bytes) else v).strip().strip('"'))`;
+// A login token that is well formed and has not expired.
+export function tokenValid(token, now = Date.now() / 1000) {
+    try {
+        const part = token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
+        const {exp} = JSON.parse(new TextDecoder().decode(GLib.base64_decode(part + '='.repeat(-part.length & 3))));
+        return /^[\w.-]+$/.test(token) && exp > now;
+    } catch {
+        return false;
+    }
+}
+export function parseCursor(text) {
+    const d = JSON.parse(text), p = d.planUsage ?? {}, resets = Number(d.billingCycleEnd) / 1000 || null;
+    const list = [['Month', p.totalPercentUsed], ['Auto', p.autoPercentUsed], ['API', p.apiPercentUsed]]
+        .filter(([, used]) => Number.isFinite(used)).map(([title, used]) => ({title, used, resets}));
+    if (!list.length)
+        throw new Error('no plan percentage in its answer');
+    return list;
+}
+async function askCursor() {
+    const found = [];
+    const db = `${GLib.get_user_config_dir()}/Cursor/User/globalStorage/state.vscdb`;
+    if (GLib.file_test(db, GLib.FileTest.EXISTS))
+        found.push((await exec(['python3', '-I', '-c', CURSOR_DB, db]).catch(() => '')).trim());
+    try {
+        found.push(JSON.parse(readText(`${GLib.get_user_config_dir()}/cursor/auth.json`)).accessToken);
+    } catch {
+        // the CLI is not signed in
+    }
+    let problem = 'not signed in, or the login expired. Open Cursor once';
+    for (const token of found.filter(t => tokenValid(t))) {
+        const out = await exec(['curl', '-q', '-sS', '-m', '15', '--proto', '=https', '-H', '@-', '-H', 'Content-Type: application/json',
+            '-H', 'Connect-Protocol-Version: 1', '-d', '{}', '-w', '\n%{http_code}',
+            'https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage'], {input: `Authorization: Bearer ${token}\n`});
+        const end = out.lastIndexOf('\n'), code = out.slice(end + 1);
+        if (code === '200')
+            return parseCursor(out.slice(0, end));
+        problem = `status ${code}`;
+    }
+    throw new Error(problem);
+}
+function cursorUsage() {
+    if (![`${GLib.get_user_config_dir()}/Cursor`, `${GLib.get_user_config_dir()}/cursor`].some(d => GLib.file_test(d, GLib.FileTest.IS_DIR)))
+        return null;
+    if (Date.now() - cursor.time > 15 * 60000 && !cursor.busy) {
+        cursor.busy = askCursor().then(limits => {
+            cursor.limits = limits;
+            cursor.error = null;
+        }).catch(e => {
+            cursor.error = e.message;
+        }).finally(() => {
+            cursor.time = Date.now();
+            cursor.busy = null;
+        });
+    }
+    return cursor;
+}
+
+// {claude: {days}, codex: {days, limit}, antigravity: {limits}, ...}: only tools that are here and on.
+// wait: also wait for the answers of Antigravity and Cursor.
+async function aiUsage(wait = true) {
+    const on = aiIds(), asked = {antigravity: on.includes('antigravity') && antigravity(), cursor: on.includes('cursor') && cursorUsage()};
+    const out = JSON.parse(await exec(['gjs', '-m', `${here}/usage.js`,
+        JSON.stringify(Object.fromEntries(Object.entries(PLACES).filter(([k]) => on.includes(k))))], {timeout: 60}));
+    for (const [k, a] of Object.entries(asked).filter(([, x]) => x)) {
+        if (wait)
+            await a.busy;
+        out[k] = {limits: a.limits, error: a.error};
+    }
+    return out;
 }
 const limitsPath = GLib.build_filenamev([GLib.get_user_data_dir(), 'quick-access', 'claude-limits.json']);
 
@@ -137,6 +260,8 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath) {
     return {
         claude: [make('5 hours', win(c.five_hour), c.saved), make('Week', win(c.seven_day), c.saved)].filter(Boolean),
         codex: [make('Week', x, x?.time / 1000)].filter(Boolean),
+        ...Object.fromEntries(['antigravity', 'cursor'].map(k =>
+            [k, (usage?.[k]?.limits ?? []).map(l => make(l.title, l)).filter(Boolean)])),
     };
 }
 
@@ -145,8 +270,8 @@ const WARN_AT = [100, 90, 80];
 // window, the level already announced; it is updated here.
 export function newWarnings(limits, warned) {
     const out = [];
-    for (const [tool, name] of [['claude', 'Claude'], ['codex', 'Codex']]) {
-        for (const l of limits[tool]) {
+    for (const [tool, name] of Object.entries(PROVIDERS)) {
+        for (const l of ai.off.includes(tool) ? [] : limits[tool] ?? []) {
             const level = WARN_AT.find(n => l.used >= n);
             if (!level || !l.resets)
                 continue;
@@ -179,17 +304,31 @@ export function announceLimits(usage) {
     list.forEach(w => notify(w.title, w.text, w.icon));
 }
 
-// For the island: each tool's fullest limit, or today's tokens when there is no limit.
-export function aiLive(usage) {
+// The tools in use, one entry each: {icon, title, value, caption, rings: [week, 5 hours], tip}.
+// value is the fullest limit, or today's tokens when the tool tells no limits.
+export function aiRows(usage) {
     const limits = planLimits(usage);
-    return ['claude', 'codex'].map(k => {
-        if (limits[k].length) {
-            const used = Math.max(...limits[k].map(l => l.used));
-            return {icon: k, text: `${Math.round(used)}%`, progress: used / 100};
-        }
-        const today = usage?.[k]?.days.at(-1).tokens ?? 0;
-        return today > 0 ? {icon: k, text: short(today)} : null;
+    return aiIds().map(k => {
+        const list = limits[k] ?? [], days = usage?.[k]?.days;
+        const most = re => Math.max(-1, ...list.filter(l => re.test(l.title)).map(l => l.used));
+        const top = list.toSorted((a, b) => b.used - a.used)[0];
+        if (!top && !days?.some(d => d.tokens))
+            return null;
+        const tokens = days ? `${short(days.at(-1).tokens)} tokens today` : null;
+        return {icon: k, title: PROVIDERS[k], used: top?.used,
+            rest: list.filter(l => l !== top).map(l => `${l.title} ${Math.round(l.used)}%`).join(', '),
+            value: top ? `${Math.round(top.used)}%` : short(days.at(-1).tokens),
+            caption: top ? (/week$/i.test(top.title) ? 'week' : /5 hours$/i.test(top.title) ? '5 hours' : top.title.toLowerCase()) : 'today',
+            rings: [most(/week$/i), most(/5 hours$/i)].filter(v => v >= 0).map(v => v / 100),
+            tip: [PROVIDERS[k], ...list.map(l => `${l.title}: ${Math.round(l.used)}%`), tokens].filter(Boolean).join('\n')};
     }).filter(Boolean);
+}
+// For the island: the two tools nearest to a limit, in their usual order.
+export function aiLive(usage) {
+    const rows = aiRows(usage).filter(r => r.used !== undefined || r.value !== '0');
+    const two = rows.toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 2);
+    return rows.filter(r => two.includes(r)).map(r => ({icon: r.icon, text: r.value,
+        ...r.used === undefined ? {} : {progress: r.used / 100}}));
 }
 export {aiUsage, limitsPath};
 
@@ -201,52 +340,68 @@ export const CARDS = {
         const usage = await aiUsage();
         const limits = planLimits(usage);
         const when = (t, f) => GLib.DateTime.new_from_unix_local(Math.floor(t)).format(f);
-        const blocks = [['claude', 'Claude'], ['codex', 'Codex']].filter(([k]) => usage[k]).map(([k, title]) => {
-            const {days} = usage[k];
-            const saved = limits[k][0]?.saved;
-            const notes = [`${short(days.at(-1).tokens)} tokens today, ${short(days.reduce((n, d) => n + d.tokens, 0))} in 7 days`];
-            if (k === 'claude' && !limits.claude.length)
+        const blocks = aiIds().filter(k => usage[k] || limits[k]?.length).map(k => {
+            const {days, error} = usage[k] ?? {}, list = limits[k] ?? [];
+            const saved = list[0]?.saved, notes = [];
+            const today = days?.at(-1).tokens ?? 0, week = days?.reduce((n, d) => n + d.tokens, 0) ?? 0;
+            if (days && week)
+                notes.push(`${short(today)} tokens today, ${short(week)} in 7 days`);
+            if (k === 'claude' && !list.length)
                 notes.push('The percentage appears after your next Claude Code reply.');
             else if (saved && Date.now() / 1000 - saved > 3600)
                 notes.push(`Percentage last updated ${when(saved, '%a %-d %b, %H:%M')}`);
-            return {icon: k, title,
-                stats: limits[k].map(l => ({title: l.title, value: `${Math.round(l.used)}%`, bar: l.used / 100,
+            if (k === 'antigravity' && !list.length)
+                notes.push(error ? `Antigravity did not answer: ${error}` : 'No limits reported. Are you signed in to agy?');
+            if (k === 'cursor' && error)
+                notes.push(`Cursor: ${error}`);
+            if (days && !week)
+                notes.push('Not used in the last 7 days');
+            const top = list.length ? `${Math.round(Math.max(...list.map(l => l.used)))}%` : week ? short(today) : '–';
+            return {id: k, icon: k, title: PROVIDERS[k], text: top,
+                stats: list.map(l => ({title: l.title, value: `${Math.round(l.used)}%`, bar: l.used / 100,
                     sub: l.resets ? `resets ${when(l.resets, l.resets - Date.now() / 1000 < 86400 ? '%H:%M' : '%a %-d %b')}` : 'has reset'})),
-                chart: days.map(d => ({label: d.day, value: d.tokens, text: short(d.tokens)})),
+                chart: week ? days.map(d => ({label: d.day, value: d.tokens, text: short(d.tokens)})) : null,
                 note: notes.join('\n')};
         });
         if (!blocks.length)
-            throw new Error('No Claude Code or Codex logs found on this computer');
-        return {blocks, note: 'Percent of your plan limit. Tokens do not include cache reads.'};
+            throw new Error('No supported AI tool found. Settings > AI providers lists them.');
+        return {blocks, tabs: blocks.map(b => ({id: b.id, title: b.title, icon: b.icon, text: b.text})), note: 'Percent of your plan limit. Tokens do not include cache reads.'};
     },
 
     async ports() {
-        const seen = new Map();
-        for (const line of (await exec(['ss', '-ltnpH'])).split('\n')) {
-            const port = Number(line.trim().split(/\s+/)[3]?.match(/:(\d+)$/)?.[1]);
-            if (!port)
-                continue;
-            const [, name, pid] = line.match(/\(\("([^"]+)",pid=(\d+)/) ?? [];
-            if (!seen.get(port)?.pid)
-                seen.set(port, {port, name, pid});
-        }
-        const list = [...seen.values()].sort((a, b) => a.port - b.port);
-        const mine = list.filter(p => p.pid), other = list.filter(p => !p.pid);
-        return {sections: [
-            {title: 'Your programs', rows: mine.map(p => ({
-                title: `${p.port}`, sub: p.name,
+        // Without Docker, or without access to it, its ports count as system ones.
+        const [ss, ps] = await Promise.all([exec(['ss', '-ltnpH']),
+            exec(['docker', 'ps', '--format', '{{json .}}'], {timeout: 5}).catch(() => '')]);
+        const owners = listOwners(parseSockets(ss), ps.split('\n').filter(Boolean).map(l => JSON.parse(l)));
+        const stop = o => o.pid ? async () => {
+            // Check again: the pid may belong to something else by now.
+            if (!(await exec(['ss', '-ltnpH', `sport = :${o.ports[0].port}`])).includes(`pid=${o.pid},`))
+                throw new Error('That program already stopped');
+            await exec(['kill', '-TERM', o.pid]);
+        } : () => exec(['docker', 'stop', o.container], {timeout: 40});
+        const row = o => {
+            const web = o.kind !== 'db' && o.kind !== 'system' && !o.database;
+            const open = p => () => openUri(`http://localhost:${p}`);
+            return {
+                tile: o.database ? 'database' : KINDS[o.kind].icon, title: o.title, sub: o.sub,
+                ports: o.ports.map(({port, open: network}) => ({port, run: web ? open(port) : null,
+                    tip: `${web ? `Open localhost:${port}` : `Port ${port}`}${network ? '\nOther devices on your network may reach it' : '\nOnly this computer'}`})),
+                run: web ? open(o.ports[0].port) : null, stay: true,
                 buttons: [
-                    {icon: 'globe', tip: 'Open in browser', run: () => openUri(`http://localhost:${p.port}`)},
-                    {icon: 'circle-stop', tip: 'Stop', confirm: true, run: async () => {
-                        // Check again: the pid may belong to something else by now.
-                        if (!(await exec(['ss', '-ltnpH', `sport = :${p.port}`])).includes(`pid=${p.pid},`))
-                            throw new Error('That program already stopped');
-                        await exec(['kill', '-TERM', p.pid]);
-                    }},
-                ]}))},
-            {title: 'System and Docker', rows: other.length
-                ? [{title: other.map(p => p.port).join('  '), wrap: true}] : []},
-        ]};
+                    o.container && {icon: 'square-terminal', tip: 'Logs', run: () => openTerminal(null, ['docker', 'logs', '-f', '--tail', '200', o.container])},
+                    (o.pid || o.container) && {icon: 'circle-stop', tip: 'Stop', confirm: true, run: stop(o)},
+                ].filter(Boolean)};
+        };
+        const sections = [];
+        for (const [tab, {title}] of Object.entries(KINDS)) {
+            const mine = owners.filter(o => o.kind === tab);
+            // Docker splits up by Compose project.
+            const groups = [...new Set(mine.map(o => o.group ?? ''))].sort((a, b) => a.localeCompare(b));
+            for (const g of groups)
+                sections.push({tab, title: g ? `${title}, ${g}` : title, rows: mine.filter(o => (o.group ?? '') === g).map(row)});
+        }
+        return {sections, tabs: Object.entries(KINDS).map(([id, k]) => ({id, title: k.title, icon: k.icon})),
+            note: sections.length ? '' : 'Nothing is listening'};
     },
 
     async docker() {
@@ -311,7 +466,7 @@ export const CARDS = {
 
     async projects(value) {
         return {sections: [{empty: 'No folders here', rows: subfolders(folder(value)).map(dir => ({
-            title: base(dir),
+            title: base(dir), time: lastWork(dir),
             run: () => { openEditor(dir); openTerminal(dir); },
             buttons: [
                 {icon: 'code', tip: 'Editor', run: () => openEditor(dir)},
@@ -321,7 +476,7 @@ export const CARDS = {
                     notify('Docker Compose started', base(dir), 'container');
                 }},
             ].filter(Boolean),
-        }))}], note: 'Click a name to open the editor and a terminal together.'};
+        })).sort((x, y) => y.time - x.time)}], note: 'Newest work first. Click a name to open the editor and a terminal together.'};
     },
 
     async timer() {

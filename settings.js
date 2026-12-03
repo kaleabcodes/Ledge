@@ -4,9 +4,9 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
-import {APP_ID, MAX_ACTIONS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
+import {APP_ID, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
-import {draw, dialRadius, hit, windowSize} from './draw.js';
+import {drawPanelPreview, hitPreview, previewHeight} from './draw.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
@@ -144,37 +144,47 @@ function askShortcut(win, onPick) {
 
 export function buildWindow(app) {
     const css = new Gtk.CssProvider();
-    css.load_from_string('.preview { background: alpha(currentColor, .06); border-radius: 18px; }');
+    // Same greys as the island and its cards, instead of the system accent colour.
+    const style = Adw.StyleManager.get_default();
+    const restyle = () => {
+        const [paper, ink] = style.dark ? ['#262626', '232,232,232'] : ['#f6f6f6', '51,51,51'];
+        css.load_from_string(`
+:root { --window-bg-color: ${paper}; --window-fg-color: rgb(${ink}); --view-bg-color: ${paper}; --view-fg-color: rgb(${ink});
+    --headerbar-bg-color: ${paper}; --headerbar-fg-color: rgb(${ink}); --dialog-bg-color: ${paper}; --dialog-fg-color: rgb(${ink});
+    --popover-bg-color: ${paper}; --popover-fg-color: rgb(${ink}); --card-bg-color: rgba(${ink},.07); --card-fg-color: rgb(${ink});
+    --accent-bg-color: rgb(${ink}); --accent-fg-color: ${paper}; --accent-color: rgb(${ink}); }
+.preview { background: rgba(${ink},.16); border-radius: 18px; }
+list.boxed-list { border-radius: 18px; box-shadow: none; }
+list.boxed-list > row:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
+list.boxed-list > row:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
+switch:checked > slider { background: ${paper}; }`);
+    };
+    const applyTheme = () => {
+        style.color_scheme = {system: Adw.ColorScheme.DEFAULT, dark: Adw.ColorScheme.FORCE_DARK,
+            light: Adw.ColorScheme.FORCE_LIGHT}[config.theme];
+    };
+    applyTheme();
+    restyle();
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 520, default_height: 720});
     const page = new Adw.PreferencesPage();
 
-    // Live preview of the dial: click an icon to edit it.
+    // Live preview of the panel: click an icon to edit it.
     const preview = new Gtk.DrawingArea({css_classes: ['preview'], overflow: Gtk.Overflow.HIDDEN});
     const look_ = {hovered: null};
-    const previewState = () => ({...look_, side: loadState().side, open: 1, count: shown().length,
-        light: config.theme === 'system' ? !Adw.StyleManager.get_default().dark : config.theme === 'light'});
-    // The dial is drawn in its own window space, flush with the preview's edge.
-    const k = () => SIZES[config.size];
-    const offset = () => {
-        const {side} = loadState(), [w, h] = windowSize(side).map(v => v * k());
-        return side === 'top' ? [(preview.get_width() - w) / 2, 0]
-            : [side === 'left' ? 0 : preview.get_width() - w, (preview.get_height() - h) / 2];
-    };
+    const previewActions = () => shown().map(a => ({...a, card: Boolean(TYPES[a.type].card)}));
+    const previewState = () => ({width: preview.get_width(), side: loadState().side, clipboard: config.clipboard,
+        hovered: look_.hovered, light: !style.dark});
     preview.set_draw_func((_w, cr) => {
-        cr.translate(...offset());
-        cr.scale(k(), k());
-        draw(cr, previewState(), shown());
+        drawPanelPreview(cr, previewState(), previewActions());
         cr.$dispose();
     });
-    const at = (x, y) => {
-        const [ox, oy] = offset();
-        return hit((x - ox) / k(), (y - oy) / k(), previewState());
-    };
+    style.connect('notify::dark', () => { restyle(); preview.queue_draw(); });
+    const at = (x, y) => hitPreview(x, y, previewState(), previewActions());
     const motion = new Gtk.EventControllerMotion();
     const setHover = h => {
-        if (h === 'main' || h === look_.hovered)
+        if (h === look_.hovered)
             return;
         look_.hovered = h;
         preview.queue_draw();
@@ -195,7 +205,7 @@ export function buildWindow(app) {
 
     // Actions
     const shown = () => config.actions.filter(a => a.enabled);
-    const onTab = new Adw.PreferencesGroup({title: 'On your dial', description: `Up to ${MAX_ACTIONS}, in this order`});
+    const onTab = new Adw.PreferencesGroup({title: 'In your panel', description: `Up to ${MAX_ACTIONS}, in this order`});
     const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
     const edit = a => editAction(win, a, n => { config.actions[config.actions.indexOf(a)] = n; changed(); });
     onTab.header_suffix = iconButton('plus', 'Add your own action', () =>
@@ -221,7 +231,7 @@ export function buildWindow(app) {
         }
         const full = !a.enabled && shown().length >= MAX_ACTIONS;
         const on = new Gtk.Switch({active: a.enabled, valign: Gtk.Align.CENTER, sensitive: !full,
-            tooltip_text: full ? 'Turn another one off first' : 'Show on the dial'});
+            tooltip_text: full ? 'Turn another one off first' : 'Show in the panel'});
         on.connect('notify::active', () => {
             a.enabled = on.active;
             // Rebuild after the click has finished: this row gets replaced.
@@ -239,8 +249,7 @@ export function buildWindow(app) {
         rows.forEach(([g, r]) => g.add(r));
         more.visible = off.length > 0;
         look_.hovered = null;
-        const R = dialRadius(shown().length);
-        preview.set_content_height(Math.round((loadState().side === 'top' ? R + 60 : 2 * (R + 30)) * k()));
+        preview.set_content_height(previewHeight(loadState().side));
         preview.queue_draw();
     };
     refresh();
@@ -252,22 +261,31 @@ export function buildWindow(app) {
         const row = new Adw.ComboRow({title, model: Gtk.StringList.new(labels), selected});
         row.connect('notify::selected', () => onPick(row.selected));
         look.add(row);
+        return row;
     };
     const toggle = (title, subtitle, active, onChange) => {
         const row = new Adw.SwitchRow({title, subtitle, active});
         row.connect('notify::active', () => onChange(row.active));
         look.add(row);
+        return row;
     };
-    combo('Screen side', ['Left', 'Right', 'Top'], SIDES.indexOf(loadState().side),
-        i => { saveState({...loadState(), side: SIDES[i]}); refresh(); });
+    const sideRow = combo('Screen side', ['Left', 'Right', 'Top'], SIDES.indexOf(loadState().side), i => {
+        if (SIDES[i] !== loadState().side)
+            saveState({...loadState(), side: SIDES[i]});
+        refresh();
+    });
+    // The island may have been dragged to another edge meanwhile.
+    win.connect('notify::is-active', () => { sideRow.selected = SIDES.indexOf(loadState().side); });
     const sizes = Object.keys(SIZES);
     combo('Size', ['Small', 'Medium', 'Large'], sizes.indexOf(config.size),
         i => { config.size = sizes[i]; save(); refresh(); });
     combo('Theme', ['Follow system', 'Dark', 'White'], THEMES.indexOf(config.theme),
-        i => { config.theme = THEMES[i]; save(); preview.queue_draw(); });
+        i => { config.theme = THEMES[i]; save(); applyTheme(); preview.queue_draw(); });
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
+    toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
+        v => { config.clipboard = v; save(); preview.queue_draw(); });
     toggle('Start at login', '', getAutostart(), setAutostart);
     const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
     const showShortcut = () => {
@@ -280,8 +298,24 @@ export function buildWindow(app) {
     look.add(shortcut);
     page.add(look);
 
+    const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
+    const about = {claude: 'Limits (see below) and tokens', codex: 'Weekly limit and tokens, from its logs',
+        antigravity: 'Limits, from its own agy /usage command every 15 minutes', copilot: 'Tokens, from the Copilot CLI',
+        cursor: 'Monthly limit. Sends your Cursor login token to Cursor’s own server',
+        opencode: 'Tokens, from its database'};
+    for (const [id, name] of Object.entries(PROVIDERS)) {
+        const r = new Adw.SwitchRow({title: name, subtitle: about[id], active: !config.aiOff.includes(id)});
+        r.add_prefix(iconWidget(id, 20));
+        r.connect('notify::active', () => {
+            config.aiOff = r.active ? config.aiOff.filter(k => k !== id) : [...config.aiOff, id];
+            save();
+        });
+        tools.add(r);
+    }
+    page.add(tools);
+
     const ai = new Adw.PreferencesGroup({title: 'AI limits'});
-    const warn = new Adw.SwitchRow({title: 'Warn near a limit', subtitle: 'At 80%, 90% and 100%, while AI usage is on your dial',
+    const warn = new Adw.SwitchRow({title: 'Warn near a limit', subtitle: 'At 80%, 90% and 100%, while AI usage is switched on',
         active: config.warnings});
     warn.connect('notify::active', () => { config.warnings = warn.active; save(); });
     ai.add(warn);
@@ -318,7 +352,8 @@ export function buildWindow(app) {
     return {win, editAction};
 }
 
-const app = new Adw.Application({application_id: `${APP_ID}.Settings`});
+const app = new Adw.Application({application_id: `${APP_ID}.Settings`,
+    flags: GLib.getenv('QUICK_ACCESS_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : Gio.ApplicationFlags.DEFAULT_FLAGS});
 app.connect('activate', () => {
     const win = app.active_window ?? buildWindow(app).win;
     win.present();
