@@ -28,7 +28,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days, or its pin to keep it on the closed island (up to 4). Until you choose, the island shows the two nearest to a limit. Just type to search features, projects, ports and copies. Use ↑ and ↓ to select a search result and Enter to open it. In the clipboard, each copy is a card with a big preview (the picture, colour, first lines or site) in a row you scroll sideways; click a card to copy it, or use its ⋯ menu for notes, pin, open and delete. **Clear all unpinned…** in that menu shows how many items it will remove first.
 
-History records only while "Clipboard history" is on in Settings. It stays in memory (50 items, 10 of them images) and is gone when the app quits. Pinned items are saved unencrypted in `~/.config/quick-access/data`, readable only by you. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
+History records only while "Clipboard history" is on in Settings (50 items, 10 of them images). With **Keep after restart** on (the default), it is saved unencrypted in `~/.config/quick-access/data`, readable only by you, so updates and restarts keep it; switch it off to keep only pinned items there. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
 
 ## How it works
 

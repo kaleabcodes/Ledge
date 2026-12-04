@@ -125,6 +125,7 @@ export function loadConfig() {
         openOn: c.openOn === 'hover' ? 'hover' : 'click',
         autoHide: c.autoHide === true,
         clipboard: c.clipboard !== false,
+        clipboardKeep: c.clipboardKeep !== false,
         aiOff: Array.isArray(c.aiOff) ? c.aiOff.filter(k => Object.hasOwn(PROVIDERS, k))
             : ['cursor'], // it uses a login token, so it has to be switched on
         warnings: c.warnings !== false,

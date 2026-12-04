@@ -367,8 +367,10 @@ flowbox.columns > flowboxchild { padding: 0; }
     toggle('Lyrics', 'Click the cover in Music to show the words, from lrclib.net. Only the song and artist are sent', config.lyrics,
         v => { config.lyrics = v; save(); });
     into = clipGroup;
-    const clipboardRow = toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
+    const clipboardRow = toggle('Clipboard history', 'The last 50 copies; secrets marked by password managers are skipped', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });
+    toggle('Keep after restart', 'Saved unencrypted in ~/.config/quick-access, readable only by you. Off: only pinned items are kept',
+        config.clipboardKeep, v => { config.clipboardKeep = v; save(); });
     into = look;
     toggle('Start at login', '', getAutostart(), setAutostart);
     const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});

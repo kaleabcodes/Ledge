@@ -130,7 +130,7 @@ function togglePin(id) {
     updateLive();
 }
 const clipboardOn = () => tab.config.clipboard;
-const history = new ClipboardHistory({enabled: clipboardOn, onChange: () => panel?.refresh()});
+const history = new ClipboardHistory({enabled: clipboardOn, keep: () => tab.config.clipboardKeep, onChange: () => panel?.refresh()});
 // item: the live item clicked on the island. The music one opens the music controller alone.
 function togglePanel(item = null) {
     if (panel) {
@@ -216,6 +216,7 @@ app.connect('command-line', (_a, cmd) => {
         // Settings were saved.
         tab.onReload = () => {
             applyColors();
+            history.persist(); // "Keep after restart" may have changed
             pollServers().catch(logError);
             const changed = `${ai.off}` !== `${tab.config.aiOff}`;
             ai.off = tab.config.aiOff;
@@ -241,4 +242,7 @@ app.connect('command-line', (_a, cmd) => {
         openSettings();
     return 0;
 });
+// Copies of the last second are saved too, on quit and at logout.
+app.connect('shutdown', () => history.persist());
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, () => { app.quit(); return GLib.SOURCE_REMOVE; });
 System.exit(await app.runAsync([System.programInvocationName, ...ARGV]));

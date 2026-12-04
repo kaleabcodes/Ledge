@@ -1,4 +1,5 @@
-// Clipboard history, newest first. Kept in memory; only pinned items are saved.
+// Clipboard history, newest first. Pinned items are always saved; the rest too while
+// "Keep after restart" is on, so an update or a restart does not empty it.
 import Gdk from 'gi://Gdk?version=3.0';
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import Gio from 'gi://Gio';
@@ -9,7 +10,8 @@ import {CONFIG_DIR} from './config.js';
 const MAX_ITEMS = 50, MAX_IMAGES = 10, MAX_TEXT = 1_000_000, MAX_PIXELS = 20_000_000;
 const DATA = GLib.build_filenamev([CONFIG_DIR, 'data']);
 const PINNED = GLib.build_filenamev([DATA, 'pinned.json']);
-const PINS = GLib.build_filenamev([DATA, 'pins']);
+const PINS = GLib.build_filenamev([DATA, 'pins']); // pictures of saved items
+const HISTORY = GLib.build_filenamev([DATA, 'history.json']); // the unpinned ones
 // Password managers add this type to what they copy.
 const SECRET = /password|concealed|secret/i;
 
@@ -39,9 +41,9 @@ export const searchText = item => [item.note, item.text, item.type, ...(item.fil
     .filter(Boolean).join(' ').toLowerCase();
 
 export class ClipboardHistory {
-    // enabled(): false pauses recording. onChange(): the list changed.
-    constructor({enabled, onChange = () => {}}) {
-        Object.assign(this, {enabled, onChange});
+    // enabled(): false pauses recording. keep(): save unpinned items too. onChange(): the list changed.
+    constructor({enabled, keep = () => false, onChange = () => {}}) {
+        Object.assign(this, {enabled, keep, onChange});
         this.items = [];
         this._load();
     }
@@ -92,6 +94,7 @@ export class ClipboardHistory {
         let images = 0, count = 0;
         this.items = this.items.filter(i => i.pinned ||
             (++count <= MAX_ITEMS && (i.type !== 'image' || ++images <= MAX_IMAGES)));
+        this._later();
         this.onChange();
     }
 
@@ -100,12 +103,14 @@ export class ClipboardHistory {
         if (item.pinned)
             this._save(remaining);
         this.items = remaining;
+        this._later();
         this.onChange();
     }
 
     // Pinned items stay.
     clear(ids = null) {
         this.items = this.items.filter(i => i.pinned || (ids && !ids.has(i.id)));
+        this._later();
         this.onChange();
     }
 
@@ -120,6 +125,7 @@ export class ClipboardHistory {
         if (item.pinned)
             this._save(this.items.map(i => i === item ? {...i, note} : i));
         item.note = note;
+        this._later();
         this.onChange();
     }
 
@@ -144,11 +150,34 @@ export class ClipboardHistory {
         this.clip.set_text(item.files.map(u => pathOf(u) ?? u).join('\n'), -1);
     }
 
-    // --- pinned items on disk, readable only by this user ---
+    // Saves now what keep() asks for: after "Keep after restart" changes, or before quitting.
+    persist() {
+        if (this._laterId)
+            GLib.source_remove(this._laterId);
+        this._laterId = 0;
+        try {
+            this._save(this.items);
+        } catch (e) {
+            logError(e, 'Could not save the clipboard history');
+        }
+    }
+
+    // Copies come in bursts: save once they settle.
+    _later() {
+        if (!this.keep() || this._laterId)
+            return;
+        this._laterId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+            this._laterId = 0;
+            this.persist();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // --- saved items on disk, readable only by this user ---
     _save(items) {
         GLib.mkdir_with_parents(PINS, 0o700);
-        const pinned = items.filter(i => i.pinned);
-        const images = pinned.filter(i => i.type === 'image');
+        const pinned = items.filter(i => i.pinned), kept = this.keep() ? items.filter(i => !i.pinned) : [];
+        const images = [...pinned, ...kept].filter(i => i.type === 'image');
         const created = [];
         try {
             for (const i of images) {
@@ -159,9 +188,14 @@ export class ClipboardHistory {
                     created.push(file);
                 }
             }
-            const data = pinned.map(({image: _image, ...rest}) => rest);
-            Gio.File.new_for_path(PINNED).replace_contents(new TextEncoder().encode(JSON.stringify(data)),
+            const write = (path, list) => Gio.File.new_for_path(path).replace_contents(
+                new TextEncoder().encode(JSON.stringify(list.map(({image: _image, ...rest}) => rest))),
                 null, false, Gio.FileCreateFlags.PRIVATE, null);
+            write(PINNED, pinned);
+            if (kept.length)
+                write(HISTORY, kept);
+            else if (GLib.file_test(HISTORY, GLib.FileTest.EXISTS))
+                GLib.unlink(HISTORY);
         } catch (e) {
             for (const file of created)
                 GLib.unlink(file.get_path());
@@ -184,21 +218,27 @@ export class ClipboardHistory {
     }
 
     _load() {
-        if (!GLib.file_test(PINNED, GLib.FileTest.EXISTS))
-            return;
-        try {
-            for (const i of JSON.parse(new TextDecoder().decode(GLib.file_get_contents(PINNED)[1]))) {
-                try {
-                    if (i.type === 'image')
-                        i.image = GdkPixbuf.Pixbuf.new_from_file(GLib.build_filenamev([PINS, `${GLib.path_get_basename(i.id)}.png`]));
-                    this.items.push(i);
-                } catch (e) {
-                    logError(e, 'Skipping a pinned image');
+        for (const path of [PINNED, HISTORY]) {
+            if (!GLib.file_test(path, GLib.FileTest.EXISTS))
+                continue;
+            try {
+                for (const i of JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1]))) {
+                    try {
+                        if (this.items.some(x => x.id === i.id))
+                            continue;
+                        if (i.type === 'image')
+                            i.image = GdkPixbuf.Pixbuf.new_from_file(GLib.build_filenamev([PINS, `${GLib.path_get_basename(i.id)}.png`]));
+                        this.items.push(i);
+                    } catch (e) {
+                        logError(e, 'Skipping a saved image');
+                    }
                 }
+            } catch (e) {
+                logError(e, 'Could not read saved clipboard items');
             }
-        } catch (e) {
-            logError(e, 'Could not read pinned items');
         }
+        // Newest first, pinned or not.
+        this.items.sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
     }
 }
 export {baseName, pathOf};

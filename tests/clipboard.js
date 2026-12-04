@@ -48,5 +48,21 @@ check('deleting a pin removes it from disk', new ClipboardHistory({enabled: () =
 for (let i = 0; i < 80; i++)
     h.add({type: 'text', text: `${i}`});
 check('at most 50 unpinned', h.items.length === 50);
+// Keep after restart: the unpinned ones are saved too, and dropped again when it is off.
+let keep = true;
+const k = new ClipboardHistory({enabled: () => true, keep: () => keep});
+k.clear();
+k.add({type: 'text', text: 'kept one'});
+k.add({type: 'image', image});
+k.persist();
+const history = `${dir}/data/history.json`;
+check('history file is private', mode(history) === '600');
+const back = new ClipboardHistory({enabled: () => true, keep: () => keep});
+check('history survives a restart', back.items.some(i => i.text === 'kept one') && back.items.some(i => i.image?.get_width() === 4) &&
+    back.items[0].type === 'image');
+keep = false;
+k.persist();
+check('switching it off removes the history file', !GLib.file_test(history, GLib.FileTest.EXISTS) &&
+    new ClipboardHistory({enabled: () => true}).items.every(i => i.pinned) && !GLib.Dir.open(`${dir}/data/pins`, 0).read_name());
 print(failed ? `${failed} failed` : 'all passed');
 System.exit(failed ? 1 : 0);
