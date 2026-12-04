@@ -96,7 +96,7 @@ function announceSong(p) {
     const track = p.announced;
     const say = () => {
         if (p.announced === track)
-            tab.announce({icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
+            tab.announce({kind: 'song', icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
     };
     if (media.cover(p) || !p.meta.art)
         say();

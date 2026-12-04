@@ -94,9 +94,19 @@ export class EdgeTab {
         this.win.queue_draw();
     }
 
-    // Stretch the island to show a short message: {icon, title, text, ms}. Messages take turns,
-    // and wait while the panel covers the island.
+    // Stretch the island to show a short message: {icon, title, text, ms, kind}. Messages take
+    // turns, and wait while the panel covers the island. A message with a kind replaces older
+    // ones of that kind: skipping ten songs shows only the song playing now.
     announce(note) {
+        if (note.kind) {
+            this._queue = this._queue.filter(n => n.kind !== note.kind);
+            if (this._showing && this.note?.kind === note.kind) {
+                this.note = note;
+                this.win.queue_draw();
+                this._hold(); // the new one gets its full time
+                return;
+            }
+        }
         this._queue.push(note);
         this._next();
     }
@@ -107,7 +117,16 @@ export class EdgeTab {
         this.note = this._queue.shift();
         this._setHidden(false);
         this._stretch(1);
+        this._hold();
+    }
+
+    // Shows this.note for its time, then shrinks back and moves on.
+    _hold() {
+        if (this._messageId)
+            GLib.source_remove(this._messageId);
+        this._showing = true;
         this._messageId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.note.ms ?? MESSAGE_MS, () => {
+            this._showing = false;
             this._stretch(0);
             // The next one comes after this one has shrunk back.
             this._messageId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
