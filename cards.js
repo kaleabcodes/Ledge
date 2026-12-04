@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import {CONFIG_DIR, MAX_PINS, PROVIDERS} from './config.js';
 import {KINDS, listenerUrl, listOwners, parseSockets} from './ports.js';
 import {folder, island, notify, openEditor, openTerminal, openUri} from './actions.js';
+import {clock, shared} from './media.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const base = p => GLib.path_get_basename(p);
@@ -512,6 +513,18 @@ export const CARDS = {
         note: 'Checked every minute. The tab shows "!" when one is down.'};
     },
 
+    // The panel has its own Music view; this is the plain card, for --open media.
+    async media() {
+        const m = shared.media, list = m?.list ?? [];
+        return {sections: [{title: 'Playing', empty: 'Nothing is playing. Start music in Spotify, a browser or another player.',
+            rows: list.map(p => ({title: p.meta.title, sub: [p.meta.artist, p.identity].filter(Boolean).join(', '),
+                value: `${clock(m.position(p))} / ${clock(p.meta.length)}`, stay: true, buttons: [
+                    {icon: 'skip-back', tip: 'Previous', run: () => m.previous(p)},
+                    {icon: p.status === 'Playing' ? 'pause' : 'play', tip: p.status === 'Playing' ? 'Pause' : 'Play', run: () => m.playPause(p)},
+                    {icon: 'skip-forward', tip: 'Next', run: () => m.next(p)},
+                ]}))}]};
+    },
+
     async note() {
         return {text: GLib.file_test(notePath, GLib.FileTest.EXISTS) ? readText(notePath) : '',
             note: 'Saved as you type.',
@@ -546,4 +559,4 @@ export const CARDS = {
     },
 };
 // Seconds between updates while the card is open.
-export const REFRESH = {timer: 1, system: 2, servers: 60};
+export const REFRESH = {timer: 1, system: 2, servers: 60, media: 1};

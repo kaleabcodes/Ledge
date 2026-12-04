@@ -17,6 +17,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ## Features
 
+- Music: what is playing in Spotify, a browser or any MPRIS player, with cover, a bar to jump and the player's buttons. Pin it to keep the song on the island; each new song shows there for a moment
 - Cards: AI usage (Claude, Codex, Antigravity, Cursor, Copilot, OpenCode), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
 - Your own actions: open an app, folder or link, or run a command
 - Up to 6 in the panel, each switched on or off in settings
@@ -72,6 +73,7 @@ dbus-run-session -- xvfb-run -a sh tests/cli.sh
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
 QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
+tests/media.sh           # music, against a pretend player
 packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VERSION for each release so apt installs it
 ```
 

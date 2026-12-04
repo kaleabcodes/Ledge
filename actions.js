@@ -118,7 +118,6 @@ const RUN = {
             throw new Error('No command set');
         run(['bash', '-lc', v], {fail: 'Command failed'});
     },
-    terminal: () => openTerminal(null),
     screenshot,
     darkmode() {
         const s = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});

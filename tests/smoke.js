@@ -21,7 +21,7 @@ const check = (name, ok, info = '') => { print(ok ? 'ok  ' : 'FAIL', name, info)
 const all = loadConfig().actions;
 const defaults = all.filter(x => x.enabled);
 check('all 10 cards are listed once', new Set(all.map(x => x.type)).size === all.length && all.length === 13);
-check('4 default actions', defaults.length === 4);
+check('3 default actions', defaults.length === 3);
 const claude = {icon: 'claude', text: '80%', progress: 0.8}, codex = {icon: 'codex', text: '67%', progress: 0.67};
 const note = {icon: 'activity', title: 'Server down', text: 'https://a-very-long-address.example.com/x'};
 for (const side of ['left', 'right', 'top']) {

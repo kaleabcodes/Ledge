@@ -21,11 +21,11 @@ export const TYPES = {
     timer: {label: 'Minutes left show on the tab', value: null, card: true, name: 'Focus timer', icon: 'timer'},
     note: {label: 'Saved as you type', value: null, card: true, name: 'Note', icon: 'notebook-pen'},
     system: {label: 'Processor, memory, disk, battery', value: null, card: true, name: 'System', icon: 'cpu'},
+    media: {label: 'What is playing, with controls', value: null, card: true, name: 'Music', icon: 'music'},
     app: {label: 'Open an app', value: 'App'},
     folder: {label: 'Open a folder', value: 'Folder'},
     url: {label: 'Open a link', value: 'Link'},
     command: {label: 'Run a command', value: 'Command'},
-    terminal: {label: 'Open a terminal', value: null},
     screenshot: {label: 'Take a screenshot', value: null},
     darkmode: {label: 'Toggle dark mode', value: null},
     mute: {label: 'Mute / unmute', value: null},
@@ -40,7 +40,7 @@ export const PROVIDERS = {claude: 'Claude', codex: 'Codex', antigravity: 'Antigr
 
 export const EDITORS = ['code', 'cursor', 'codium', 'zed', 'subl', 'webstorm', 'goland', 'idea'];
 
-export const MAX_PINS = 4; // AI tools on the closed island
+export const MAX_PINS = 4; // AI tools and music on the closed island
 
 export const SIZES = {small: 1, medium: 1.2, large: 1.4};
 export const SIDES = ['left', 'right', 'top'];
@@ -55,7 +55,6 @@ function defaultActions() {
     const card = type => ({name: TYPES[type].name, type, value: TYPES[type].value === 'Folder' ? projectsDir() : '', icon: TYPES[type].icon});
     return [
         card('ai'), card('projects'), card('ports'),
-        {name: 'Terminal', type: 'terminal', icon: 'square-terminal'},
         {name: 'Screenshot', type: 'screenshot', icon: 'camera', enabled: false},
         {name: 'Dark mode', type: 'darkmode', icon: 'moon', enabled: false},
     ];
@@ -127,6 +126,7 @@ export function loadConfig() {
         aiOff: Array.isArray(c.aiOff) ? c.aiOff.filter(k => Object.hasOwn(PROVIDERS, k))
             : ['cursor'], // it uses a login token, so it has to be switched on
         warnings: c.warnings !== false,
+        songMessage: c.songMessage !== false,
         size: Object.hasOwn(SIZES, c.size) ? c.size : 'medium',
         theme: THEMES.includes(c.theme) ? c.theme : 'system',
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),
@@ -141,7 +141,7 @@ export function loadState() {
     return {
         side: SIDES.includes(s.side) ? s.side : 'right',
         rel: Number.isFinite(s.rel) ? Math.max(0, Math.min(1, s.rel)) : 0.6,
-        pins: Array.isArray(s.pins) ? s.pins.filter(k => Object.hasOwn(PROVIDERS, k)) : null,
+        pins: Array.isArray(s.pins) ? s.pins.filter(k => Object.hasOwn(PROVIDERS, k) || k === 'media') : null,
     };
 }
 export const saveState = s => write('state.json', s);

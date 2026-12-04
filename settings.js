@@ -342,6 +342,8 @@ switch:checked > slider { background: ${paper}; }`);
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
+    toggle('Song change message', 'While Music is on, the island shows each new song for a moment', config.songMessage,
+        v => { config.songMessage = v; save(); });
     const clipboardRow = toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });
     toggle('Start at login', '', getAutostart(), setAutostart);

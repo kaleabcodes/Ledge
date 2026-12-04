@@ -15,6 +15,7 @@ const {Card} = await import('./card.js');
 const {CARDS, ai, checkServers, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
+const {Media, clock, shared} = await import('./media.js');
 const {APP_ID, loadState, saveState} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -55,10 +56,32 @@ function checkLimits() {
         logError(e, 'Limit warnings');
     }
 }
+// The song, when Music is on and pinned to the island: a music icon in a ring that fills as it plays.
+let media = null;
+const musicOn = () => tab.visible.some(a => a.type === 'media');
+function musicLive() {
+    const p = media?.active;
+    if (!p || !musicOn() || !tab.pins?.includes('media'))
+        return null;
+    const pos = media.position(p);
+    return {icon: 'music', text: p.status === 'Playing' ? clock(pos) : 'Paused',
+        ...p.meta.length ? {progress: pos / p.meta.length} : {}};
+}
 function updateLive() {
-    const tools = aiOn() ? aiLive(usage, tab.pins) : [];
+    const tools = aiOn() ? aiLive(usage, tab.pins?.filter(k => k !== 'media') ?? null) : [];
+    const music = musicLive(), live = [...tools, ...music ? [music] : []];
     const t = timerLive();
-    tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : tools.length ? tools : null);
+    tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
+}
+// A new song: the island shows it, with its cover once that has loaded (or after a moment).
+function announceSong(p) {
+    if (!musicOn() || !tab.config.songMessage || tab.covered)
+        return;
+    const say = () => tab.announce({icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
+    if (media.cover(p) || !p.meta.art)
+        say();
+    else
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => { say(); return GLib.SOURCE_REMOVE; });
 }
 let refreshNumber = 0, usageState = 'loading';
 async function pollUsage() {
@@ -76,10 +99,12 @@ async function pollUsage() {
 }
 
 let panel = null;
-const pinned = () => aiLive(usage, tab.pins).map(t => t.icon);
+const pinned = () => tab.pins
+    ? tab.pins.filter(k => k === 'media' || aiRows(usage).some(r => r.icon === k))
+    : aiLive(usage).map(t => t.icon);
 // The first choice starts from what the island shows by itself.
 function togglePin(id) {
-    const now = tab.pins ?? pinned();
+    const now = pinned();
     tab.pins = now.includes(id) ? now.filter(k => k !== id) : [...now, id];
     saveState({...loadState(), pins: tab.pins});
     updateLive();
@@ -95,7 +120,7 @@ function togglePanel() {
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
         usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
-        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live,
+        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live, media,
         onSettings: openSettings,
         onClosed: () => {
             panel = null;
@@ -146,6 +171,13 @@ app.connect('command-line', (_a, cmd) => {
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
         history.watch();
         timer.onChange = updateLive;
+        media = shared.media = new Media({onChange: () => { updateLive(); panel?.refresh(); }, onTrack: announceSong});
+        // The ring and time on the island move while a pinned song plays.
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+            if (musicLive())
+                updateLive();
+            return GLib.SOURCE_CONTINUE;
+        });
         island.announce = note => tab.announce(note);
         // New percentages show at once, without rescanning the logs.
         GLib.mkdir_with_parents(GLib.path_get_dirname(limitsPath), 0o700);

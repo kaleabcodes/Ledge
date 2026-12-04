@@ -117,6 +117,51 @@ function text(cr, str, size, bold) {
 }
 
 // A logo, with a progress ring of radius r around it when there is progress.
+// Album covers, by path. A cover that cannot be read draws nothing.
+const covers = new Map();
+function coverSurface(path) {
+    if (!covers.has(path)) {
+        try {
+            covers.set(path, Cairo.ImageSurface.createFromPNG(path));
+        } catch {
+            covers.set(path, null);
+        }
+        if (covers.size > 20)
+            covers.delete(covers.keys().next().value);
+    }
+    return covers.get(path);
+}
+// Draws a cover filling the square of side `size` around x, y, cut to a circle (round) or
+// a rounded square. False when there is no cover to draw.
+export function drawCover(cr, path, x, y, size, round, alpha) {
+    const img = path && coverSurface(path);
+    if (!img)
+        return false;
+    cr.save();
+    if (round)
+        circle(cr, x, y, size / 2);
+    else
+        roundRect(cr, x - size / 2, y - size / 2, size, size, size / 5);
+    cr.clip();
+    const k = size / Math.min(img.getWidth(), img.getHeight());
+    cr.translate(x - img.getWidth() * k / 2, y - img.getHeight() * k / 2);
+    cr.scale(k, k);
+    cr.setSourceSurface(img, 0, 0);
+    cr.paintWithAlpha(alpha);
+    cr.restore();
+    return true;
+}
+
+function roundRect(cr, x, y, w, h, r) {
+    cr.newSubPath();
+    cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+    cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+    cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+    cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+    cr.closePath();
+}
+
+// item.cover: the album cover, shown inside the ring instead of the icon.
 function liveIcon(cr, item, x, y, r, small, big, theme, alpha) {
     const ring = item.progress !== undefined;
     if (ring) {
@@ -129,7 +174,8 @@ function liveIcon(cr, item, x, y, r, small, big, theme, alpha) {
         grey(cr, theme.ink, alpha);
         cr.stroke();
     }
-    paintIcon(cr, item.icon, x, y, ring ? small : big, [theme.ink, theme.ink, theme.ink], alpha);
+    if (!drawCover(cr, item.cover, x, y, 2 * r - 6, true, alpha))
+        paintIcon(cr, item.icon, x, y, ring ? small : big, [theme.ink, theme.ink, theme.ink], alpha);
 }
 
 // Live activity on top: icon and text side by side, centred on x, y.
@@ -184,7 +230,7 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
     cr.restore();
 }
 
-// s: {side, hide, near, dragging, light, live, message, note}
+// s: {side, hide, near, dragging, light, live, message, note}. note.cover: a picture instead of its icon.
 // live: up to four {icon, text, progress}, shown while closed. note: {icon, title, text}, with
 // message 0..1 = how far the island has stretched to show it.
 export function draw(cr, s) {
@@ -247,7 +293,8 @@ export function draw(cr, s) {
         // Left end and middle line of the stretched island.
         const x = onTop ? CY - shape[1] / 2 : left ? 0 : W - shape[0], mid = onTop ? shape[0] / 2 : CY;
         const room = (onTop ? TOP_SHAPES.message[1] : SIDE_SHAPES.message[0]) - 60 - 18;
-        paintIcon(cr, s.note.icon, x + 34, mid, 24, ink, said);
+        if (!drawCover(cr, s.note.cover, x + 34, mid, 34, false, said))
+            paintIcon(cr, s.note.icon, x + 34, mid, 24, ink, said);
         const title = fit(cr, s.note.title, 14, true, room);
         text(cr, title, 14, true);
         grey(cr, theme.ink, said);

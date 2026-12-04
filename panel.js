@@ -12,7 +12,9 @@ import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
 import {CARDS} from './cards.js';
 import {MAX_PINS} from './config.js';
-import {drawPanel, PANEL_SHOULDER} from './draw.js';
+import {drawCover, drawPanel, PANEL_SHOULDER} from './draw.js';
+import {clock} from './media.js';
+import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
 
 const WIDTH = 470, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
@@ -33,9 +35,9 @@ let lastView = null; // type of the tab that was open
 
 export class Panel {
     // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the
-    // closed island. items: the live items that island shows.
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, history, clipboardOn, run, onSettings, onClosed}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, history, clipboardOn, run, onSettings, onClosed});
+    // closed island. items: the live items that island shows. media: what is playing (media.js).
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, history, clipboardOn, run, onSettings, onClosed}) {
+        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, media, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
         this.tabs = [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
             ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
@@ -131,6 +133,9 @@ export class Panel {
         if (this._grow)
             GLib.source_remove(this._grow);
         this._grow = 0;
+        if (this._musicTick)
+            GLib.source_remove(this._musicTick);
+        this._musicTick = 0;
         this.card?.close();
         this.card = null;
         this.win.destroy();
@@ -241,14 +246,12 @@ export class Panel {
 
     // --- fixed parts ---
     _bar() {
-        const bar = new Gtk.Box({spacing: 2}), tabs = new Gtk.Box({homogeneous: true});
+        // A segmented control of icons: one soft track, the open tab is a filled pill. The
+        // name shows on hover.
+        const bar = new Gtk.Box({spacing: 2}), tabs = addClass(new Gtk.Box({spacing: 2, valign: Gtk.Align.CENTER}), 'views');
         for (const t of this.tabs) {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: t.name}), 'view');
-            const box = vbox(), size = this.tabs.length > 5 ? 48 : 62;
-            b.set_size_request(size, -1);
-            box.add(iconWidget(t.icon, 19, 24));
-            box.add(label(t.name, null, {xalign: 0.5, max_width_chars: 1, hexpand: true}));
-            b.add(box);
+            b.add(iconWidget(t.icon, 17, 18));
             b.connect('clicked', () => this._show(t));
             t.button = b;
             tabs.add(b);
@@ -287,6 +290,9 @@ export class Panel {
 
     // --- views ---
     _clear() {
+        if (this._musicTick)
+            GLib.source_remove(this._musicTick);
+        this._musicTick = 0;
         this.card?.close();
         this.card = null;
         this.tool = this.editing = this.confirmClear = null;
@@ -312,6 +318,8 @@ export class Panel {
             this._clips();
         else if (view.id === 'ai')
             this._tools();
+        else if (view.id === 'media')
+            this._music();
         else
             this._card(view.action, startTab, target);
         this.area.show_all();
@@ -321,7 +329,7 @@ export class Panel {
 
     // New clipboard items or AI figures.
     refresh() {
-        if (!this.win || this.closing || this.editing || this.tool || this.confirmClear)
+        if (!this.win || this.closing || this.editing || this.tool || this.confirmClear || this.seeking)
             return;
         this.stale = Boolean(this.menu); // an open menu belongs to a row: wait for it
         if (this.stale)
@@ -330,7 +338,7 @@ export class Panel {
         const key = [...this.focusTargets].find(([, w]) => w === focus)?.[0];
         if (this.searching)
             this._results();
-        else if (['ai', 'clipboard'].includes(this.view?.id))
+        else if (['ai', 'clipboard', 'media'].includes(this.view?.id))
             this._show(this.view);
         if (key)
             this.focusTargets.get(key)?.grab_focus();
@@ -423,6 +431,146 @@ export class Panel {
             }
         };
         update();
+    }
+
+    // --- music: cover, song, a bar to jump with, and the player's buttons ---
+    _music() {
+        const m = this.media, p = m?.current;
+        if (!p) {
+            this._say('Nothing is playing. Start music in Spotify, a browser or another player.');
+            return;
+        }
+        const head = addClass(new Gtk.Box({spacing: 14}), 'song');
+        const art = new Gtk.DrawingArea({width_request: 76, height_request: 76, valign: Gtk.Align.CENTER});
+        art.connect('draw', (w, cr) => {
+            const c = w.get_style_context().get_color(w.get_state_flags());
+            if (!drawCover(cr, m.cover(p), 38, 38, 76, false, 1)) {
+                cr.newSubPath();
+                cr.arc(38, 38, 38, 0, 2 * Math.PI);
+                cr.setSourceRGBA(c.red, c.green, c.blue, 0.08);
+                cr.fill();
+                paintIcon(cr, 'music', 38, 38, 26, [c.red, c.green, c.blue], 0.7);
+            }
+            cr.$dispose();
+            return false;
+        });
+        head.add(art);
+        const words = vbox(2);
+        words.valign = Gtk.Align.CENTER;
+        words.add(addClass(label(p.meta.title, null, {max_width_chars: 22}), 'title'));
+        if (p.meta.artist)
+            words.add(label(p.meta.artist, 'quiet', {max_width_chars: 26}));
+        const players = m.list;
+        if (players.length > 1) {
+            const pick = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, halign: Gtk.Align.START, tooltip_text: 'Choose the player'}), 'player');
+            const box = new Gtk.Box({spacing: 4});
+            box.add(label(p.identity));
+            box.add(iconWidget('chevron-down', 14, 16));
+            pick.add(box);
+            pick.connect('clicked', () => {
+                const menu = this.menu = addClass(new Gtk.Menu(), 'qa-menu');
+                menu.attach_to_widget(pick, null);
+                for (const other of players) {
+                    const item = new Gtk.MenuItem({label: `${other.identity}: ${other.meta.title}`});
+                    item.connect('activate', () => m.choose(other.name));
+                    menu.append(item);
+                }
+                menu.connect('deactivate', () => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                    if (this.menu === menu)
+                        this.menu = null;
+                    return GLib.SOURCE_REMOVE;
+                }));
+                menu.show_all();
+                menu.popup_at_widget(pick, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, null);
+            });
+            words.add(pick);
+            this.focusTargets.set('player', pick);
+        } else {
+            words.add(addClass(label(p.identity, 'quiet'), 'small'));
+        }
+        head.pack_start(words, true, true, 0);
+        const pinned = this.pinned().includes('media'), full = !pinned && this.pinned().length >= MAX_PINS;
+        const pin = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.START, sensitive: !full,
+            tooltip_text: pinned ? 'Unpin from the island' : full ? `The island shows up to ${MAX_PINS}. Unpin one first` : 'Pin to the island'}),
+        'tool-icon', 'pin');
+        if (pinned)
+            addClass(pin, 'on');
+        pin.add(iconWidget('pin', 16));
+        pin.connect('clicked', () => {
+            this.togglePin('media');
+            this._show(this.view);
+            this.focusTargets.get('pin')?.grab_focus();
+        });
+        this.focusTargets.set('pin', pin);
+        head.add(pin);
+        this.area.add(head);
+
+        // Where it is: drag or click the bar to jump.
+        const length = p.meta.length / 1e6, at = label('', 'time', {width_chars: 5, xalign: 1}), total = label(clock(p.meta.length), 'time', {width_chars: 5, xalign: 0});
+        const bar = new Gtk.Scale({orientation: Gtk.Orientation.HORIZONTAL, draw_value: false, hexpand: true,
+            adjustment: new Gtk.Adjustment({lower: 0, upper: Math.max(1, length), step_increment: 5, page_increment: 15}),
+            sensitive: length > 0 && p.CanSeek !== false, tooltip_text: 'Jump in the song'});
+        addClass(bar, 'seek');
+        const show = () => {
+            const pos = m.position(p);
+            at.label = clock(pos);
+            if (!this.seeking)
+                bar.set_value(pos / 1e6);
+        };
+        bar.connect('button-press-event', () => { this.seeking = true; return false; });
+        bar.connect('button-release-event', () => {
+            this.seeking = false;
+            m.seek(bar.get_value() * 1e6, p);
+            return false;
+        });
+        // Keys and the scroll wheel jump at once.
+        bar.connect('change-value', (_b, scroll, value) => {
+            if (!this.seeking)
+                m.seek(value * 1e6, p);
+            at.label = clock(value * 1e6);
+            return false;
+        });
+        const row = addClass(new Gtk.Box({spacing: 8}), 'progress');
+        row.add(at);
+        row.pack_start(bar, true, true, 0);
+        row.add(total);
+        this.area.add(row);
+        show();
+
+        const buttons = addClass(new Gtk.Box({spacing: 10, halign: Gtk.Align.CENTER}), 'controls');
+        const button = (key, icon, tip, run, {on = false, can = true, main = false} = {}) => {
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: tip, sensitive: can, valign: Gtk.Align.CENTER}), main ? 'play' : 'control');
+            if (on)
+                addClass(b, 'on');
+            b.add(iconWidget(icon, main ? 20 : 17));
+            b.connect('clicked', () => {
+                run();
+                // The player answers in a moment; then the view is rebuilt.
+            });
+            this.focusTargets.set(key, b);
+            buttons.add(b);
+            return b;
+        };
+        const playing = p.status === 'Playing';
+        if (p.Shuffle !== undefined)
+            button('shuffle', 'shuffle', p.Shuffle ? 'Shuffle is on' : 'Shuffle is off', () => m.setShuffle(!p.Shuffle, p), {on: p.Shuffle, can: p.CanControl !== false});
+        button('previous', 'skip-back', 'Previous', () => m.previous(p), {can: p.CanGoPrevious !== false});
+        const play = button('play', playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', () => m.playPause(p),
+            {main: true, can: playing ? p.CanPause !== false : p.CanPlay !== false});
+        button('next', 'skip-forward', 'Next', () => m.next(p), {can: p.CanGoNext !== false});
+        if (p.LoopStatus !== undefined) {
+            const loop = p.LoopStatus ?? 'None';
+            button('loop', loop === 'Track' ? 'repeat-1' : 'repeat', {None: 'Repeat is off', Playlist: 'Repeating the list', Track: 'Repeating this song'}[loop] ?? 'Repeat',
+                () => m.cycleLoop(p), {on: loop !== 'None', can: p.CanControl !== false});
+        }
+        this.area.add(buttons);
+        this.focusTargets.set('play', play);
+
+        this._musicTick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+            show();
+            return GLib.SOURCE_CONTINUE;
+        });
+        m.syncPosition(p);
     }
 
     _use(action) {

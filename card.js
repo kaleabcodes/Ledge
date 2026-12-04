@@ -64,10 +64,29 @@ const css = (paper, ink, red) => `
 .qa .owner button.port.fixed { background: none; }
 .qa .chips.tight button { padding-left: 8px; padding-right: 8px; min-width: 18px; }
 .qa.panel { background: none; border: none; padding: 0; }
-.qa.panel button.view { color: rgba(${ink},.84); padding: 5px 2px 5px; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
-.qa.panel button.view label { font-size: 13px; }
-.qa.panel button.view:hover { background: rgba(${ink},.07); }
-.qa.panel button.view.on { color: rgb(${ink}); border-bottom-color: rgb(${ink}); background: none; }
+.qa.panel .song { padding: 6px 4px 4px 6px; }
+.qa.panel .song .title { font-size: 16px; font-weight: 700; }
+.qa.panel .song .small { font-size: 11px; }
+.qa.panel button.player { padding: 0 6px; min-height: 22px; border-radius: 8px; font-size: 11px; color: rgba(${ink},.7); }
+.qa.panel button.player:hover, .qa.panel button.player:focus { background: rgba(${ink},.08); color: rgb(${ink}); }
+.qa.panel .progress { padding: 10px 6px 2px; }
+.qa.panel .progress .time { font-size: 11px; color: rgba(${ink},.65); font-feature-settings: "tnum"; }
+.qa.panel scale.seek { padding: 6px 0; }
+.qa.panel scale.seek trough { min-height: 4px; min-width: 40px; border: none; border-radius: 2px; background: rgba(${ink},.16); }
+.qa.panel scale.seek highlight { min-height: 4px; border: none; border-radius: 2px; background: rgb(${ink}); }
+.qa.panel scale.seek slider { min-width: 12px; min-height: 12px; margin: -5px; border: none; border-radius: 6px; box-shadow: none; background: rgb(${ink}); }
+.qa.panel scale.seek:disabled highlight, .qa.panel scale.seek:disabled slider { background: rgba(${ink},.3); }
+.qa.panel .controls { padding: 6px 0 4px; }
+.qa.panel button.control { min-width: 38px; min-height: 38px; padding: 0; border-radius: 19px; color: rgba(${ink},.8); }
+.qa.panel button.control:hover, .qa.panel button.control:focus { background: rgba(${ink},.1); color: rgb(${ink}); }
+.qa.panel button.control.on { color: rgb(${ink}); background: rgba(${ink},.14); }
+.qa.panel button.control:disabled { color: rgba(${ink},.25); }
+.qa.panel button.play { min-width: 50px; min-height: 50px; padding: 0; border-radius: 25px; background: rgb(${ink}); color: ${paper}; }
+.qa.panel button.play:hover, .qa.panel button.play:focus { background: rgba(${ink},.85); }
+.qa.panel .views { background: rgba(${ink},.07); border-radius: 13px; padding: 3px; }
+.qa.panel button.view { color: rgba(${ink},.62); min-height: 30px; min-width: 40px; padding: 0; border-radius: 10px; }
+.qa.panel button.view:hover, .qa.panel button.view:focus { color: rgb(${ink}); background: rgba(${ink},.07); }
+.qa.panel button.view.on { color: ${paper}; background: rgb(${ink}); }
 .qa.panel button.tool-icon { min-width: 32px; min-height: 32px; border-radius: 16px; }
 .qa.panel .area { padding: 8px 0 0; }
 .qa.panel .area entry { margin: 0 0 4px; }
