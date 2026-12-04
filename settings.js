@@ -9,6 +9,7 @@ import Cairo from 'cairo';
 import {APP_ID, EDITORS, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
 import {DIRECTIONS, PRESETS, rgb, toHex} from './colors.js';
+import * as spotify from './spotify.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
@@ -366,6 +367,37 @@ flowbox.columns > flowboxchild { padding: 0; }
         v => { config.songMessage = v; save(); });
     toggle('Lyrics', 'Click the cover in Music to show the words, from lrclib.net. Only the song and artist are sent', config.lyrics,
         v => { config.lyrics = v; save(); });
+    // Spotify likes: your own Spotify app, then sign in in the browser.
+    const spotifyRow = new Adw.ExpanderRow({title: 'Like songs in Spotify', subtitle: ''});
+    const idRow = new Adw.EntryRow({title: 'Client ID of your Spotify app', text: spotify.clientId()});
+    const help = new Adw.ActionRow({title: 'How to get one', subtitle:
+        `At developer.spotify.com/dashboard create an app with the Web API and the redirect URI ${spotify.REDIRECT}, then copy its client ID here. ` +
+        'The sign-in token stays on this computer and goes only to Spotify.', subtitle_lines: 4});
+    const connectButton = new Gtk.Button({valign: Gtk.Align.CENTER});
+    const showSpotify = (message = null) => {
+        const on = spotify.connected();
+        spotifyRow.subtitle = message ?? (on ? 'Connected: a heart in the music controller saves the song' : 'Not connected');
+        connectButton.label = on ? 'Disconnect' : 'Connect';
+        connectButton.css_classes = on ? [] : ['suggested-action'];
+        idRow.sensitive = !on;
+    };
+    connectButton.connect('clicked', () => {
+        if (spotify.connected()) {
+            spotify.disconnect();
+            showSpotify();
+            return;
+        }
+        connectButton.sensitive = false;
+        showSpotify('Finish signing in in your browser…');
+        spotify.connect(idRow.text, uri => Gtk.show_uri(win, uri, Gdk.CURRENT_TIME))
+            .then(() => showSpotify(), e => showSpotify(e.message))
+            .finally(() => { connectButton.sensitive = true; });
+    });
+    spotifyRow.add_suffix(connectButton);
+    spotifyRow.add_row(idRow);
+    spotifyRow.add_row(help);
+    showSpotify();
+    musicGroup.add(spotifyRow);
     into = clipGroup;
     const clipboardRow = toggle('Clipboard history', 'The last 50 copies; secrets marked by password managers are skipped', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });

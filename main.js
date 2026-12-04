@@ -130,7 +130,7 @@ function togglePin(id) {
     updateLive();
 }
 const clipboardOn = () => tab.config.clipboard;
-const history = new ClipboardHistory({enabled: clipboardOn, keep: () => tab.config.clipboardKeep, onChange: () => panel?.refresh()});
+const history = new ClipboardHistory({enabled: clipboardOn, keep: () => tab?.config.clipboardKeep ?? true, onChange: () => panel?.refresh()});
 // item: the live item clicked on the island. The music one opens the music controller alone.
 function togglePanel(item = null) {
     if (panel) {
@@ -243,6 +243,12 @@ app.connect('command-line', (_a, cmd) => {
     return 0;
 });
 // Copies of the last second are saved too, on quit and at logout.
-app.connect('shutdown', () => history.persist());
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, () => { app.quit(); return GLib.SOURCE_REMOVE; });
+// Only the running island saves: `quick-access --quit` and other short calls start a second
+// process that never recorded anything.
+app.connect('shutdown', () => {
+    if (tab)
+        history.persist();
+});
+const unix = await import('gi://GLibUnix').then(m => m.default.signal_add).catch(() => GLib.unix_signal_add);
+unix(GLib.PRIORITY_DEFAULT, 15, () => { app.quit(); return GLib.SOURCE_REMOVE; });
 System.exit(await app.runAsync([System.programInvocationName, ...ARGV]));

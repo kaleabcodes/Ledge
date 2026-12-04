@@ -18,6 +18,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 ## Features
 
 - Colors: soft greys by default, or a preset (solid or gradient), your own colour or gradient, or **Follow the music** to take the colours from the playing song's cover. Text and icons switch to dark or light to stay readable
+- Like songs in Spotify: connect your own Spotify app once in Settings → Music; a heart in the music controller saves the song to Liked songs. The token is kept in `~/.config/quick-access/data/spotify.json`, readable only by you, and sent only to Spotify
 - Music: what is playing in Spotify, a browser or any MPRIS player, with cover, a bar to jump and the player's buttons. Pin it to keep the song on the island; click it there to open the music controller by itself. Click the cover to show the lyrics full size (from lrclib.net, timed when available, following the song). Each new song shows there for a moment
 - Cards: AI usage (Claude, Codex, Antigravity, Cursor, Copilot, OpenCode), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
 - Your own actions: open an app, folder or link, or run a command
@@ -77,6 +78,7 @@ tests/limits.sh
 tests/media.sh           # music, against a pretend player
 gjs -m tests/lyrics.js   # lyrics, offline
 gjs -m tests/colors.js   # island colours
+QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js   # Spotify song addresses
 packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VERSION for each release so apt installs it
 ```
 

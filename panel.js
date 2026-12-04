@@ -15,6 +15,7 @@ import {MAX_PINS} from './config.js';
 import {drawCover, drawPanel, PANEL_SHOULDER} from './draw.js';
 import {clock} from './media.js';
 import {lineAt, lyricsFor} from './lyrics.js';
+import * as spotify from './spotify.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
 
@@ -538,6 +539,30 @@ export class Panel {
             this.focusTargets.get('pin')?.grab_focus();
         });
         this.focusTargets.set('pin', pin);
+        // Spotify, once connected in Settings: a heart saves the song to Liked songs.
+        const uri = spotify.connected() ? spotify.uriOf(p.meta) : null;
+        if (uri) {
+            const liked = spotify.likedNow(uri);
+            const heart = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.START, sensitive: liked !== undefined,
+                tooltip_text: liked ? 'Remove from Liked songs' : 'Save to Liked songs'}), 'tool-icon', 'heart');
+            if (liked)
+                addClass(heart, 'on');
+            heart.add(iconWidget(liked ? 'heart-filled' : 'heart', 16));
+            const redraw = () => {
+                if (this.win && this.view?.id === 'media' && !this.lyricsOn && this.media.current === p) {
+                    this._show(this.view);
+                    this.focusTargets.get('heart')?.grab_focus();
+                }
+            };
+            heart.connect('clicked', () => {
+                heart.sensitive = false;
+                spotify.setLiked(uri, !liked).then(redraw, e => { notify('Spotify', e.message, 'music'); redraw(); });
+            });
+            if (liked === undefined)
+                spotify.isLiked(uri).then(redraw, e => { heart.tooltip_text = e.message; heart.sensitive = true; });
+            this.focusTargets.set('heart', heart);
+            head.add(heart);
+        }
         head.add(pin);
         this.area.add(head);
 

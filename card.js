@@ -100,6 +100,8 @@ const css = (paper, ink, red) => `
 .qa.panel .area { padding: 8px 0 0; }
 .qa.panel .area entry { margin: 0 0 4px; }
 .qa.panel button.pin { opacity: .4; }
+.qa.panel button.heart { opacity: .55; }
+.qa.panel button.heart.on, .qa.panel button.heart:hover, .qa.panel button.heart:focus { opacity: 1; }
 .qa.panel button.pin:hover, .qa.panel button.pin:focus { opacity: 1; }
 .qa.panel button.pin.on { opacity: 1; background: rgba(${ink},.14); }
 .qa.panel button.ai { padding: 8px 10px; border-radius: 12px; color: rgb(${ink}); }
