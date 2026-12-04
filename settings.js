@@ -193,7 +193,15 @@ switch:checked > slider { background: ${paper}; }
 .swatches { padding: 10px 12px; }
 .swatches button.swatch { padding: 3px; min-width: 0; min-height: 0; border-radius: 99px; background: none; box-shadow: none; }
 .swatches button.swatch:checked { box-shadow: inset 0 0 0 2px rgb(${ink}); }
-.swatches button.swatch:hover { background: rgba(${ink},.08); }`);
+.swatches button.swatch:hover { background: rgba(${ink},.08); }
+.navigation-sidebar { background: none; padding: 6px 4px; }
+.navigation-sidebar > row { border-radius: 10px; margin: 1px 6px; padding: 9px 10px; color: rgba(${ink},.78); }
+.navigation-sidebar > row:hover { background: rgba(${ink},.06); }
+.navigation-sidebar > row:selected { background: rgba(${ink},.11); color: rgb(${ink}); font-weight: 600; }
+button.quit { padding: 9px 10px; border-radius: 10px; color: rgba(${ink},.6); font-weight: 400; }
+button.quit:hover { color: rgb(${ink}); background: rgba(${ink},.06); }
+flowbox.columns > flowboxchild { padding: 0; }
+.sidebar-pane, .sidebar-pane headerbar { background: rgba(${ink},.035); }`);
     };
     const applyTheme = () => {
         style.color_scheme = {system: Adw.ColorScheme.DEFAULT, dark: Adw.ColorScheme.FORCE_DARK,
@@ -203,11 +211,11 @@ switch:checked > slider { background: ${paper}; }
     restyle();
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
-    const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 520, default_height: 720});
-    const page = new Adw.PreferencesPage();
+    const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 1040, default_height: 720,
+        width_request: 360, height_request: 400});
 
     const shown = () => config.actions.filter(a => a.enabled);
-    const top = new Adw.PreferencesGroup({title: 'Panel preview'});
+    const top = new Adw.PreferencesGroup({title: 'Panel preview', description: 'What the panel shows. Click an item to change it'});
     const sidePicker = Gtk.DropDown.new_from_strings(['Left edge', 'Right edge', 'Top edge']);
     sidePicker.tooltip_text = 'Screen side';
     sidePicker.selected = SIDES.indexOf(loadState().side);
@@ -217,13 +225,15 @@ switch:checked > slider { background: ${paper}; }
             saveState({...loadState(), side});
     });
     win.connect('notify::is-active', () => { sidePicker.selected = SIDES.indexOf(loadState().side); });
-    top.header_suffix = sidePicker;
+    sidePicker.valign = Gtk.Align.CENTER;
+    const island = new Adw.PreferencesGroup({title: 'Island'});
+    const sideRow = new Adw.ActionRow({title: 'Screen edge', subtitle: 'You can also drag the island to another edge'});
+    sideRow.add_suffix(sidePicker);
+    island.add(sideRow);
 
     const preview = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, css_classes: ['panel-preview']});
     top.add(preview);
-    page.add(top);
-    const shortcutGroup = new Adw.PreferencesGroup();
-    page.add(shortcutGroup);
+    const shortcutGroup = new Adw.PreferencesGroup({title: 'Keyboard'});
     style.connect('notify::dark', restyle);
 
     function refreshPreview() {
@@ -249,8 +259,10 @@ switch:checked > slider { background: ${paper}; }
                 content.append(new Gtk.Label({label: a.name, ellipsize: Pango.EllipsizeMode.END, max_width_chars: 16}));
                 const button = new Gtk.Button({child: content, tooltip_text: a.name, css_classes: ['flat']});
                 button.connect('clicked', () => {
-                    if (a.type === 'clipboard')
+                    if (a.type === 'clipboard') {
+                        show('media');
                         clipboardRow.grab_focus();
+                    }
                     else
                         edit(a);
                 });
@@ -322,22 +334,22 @@ switch:checked > slider { background: ${paper}; }
         refreshPreview();
     };
     refresh();
-    page.add(onTab);
-    page.add(quick);
-    page.add(more);
 
-    // Behaviour
-    const look = new Adw.PreferencesGroup({title: 'Behavior'});
+    // Behaviour, and the switches of each section: `into` is the group they go in.
+    const look = new Adw.PreferencesGroup({title: 'General'});
+    const musicGroup = new Adw.PreferencesGroup({title: 'Music', description: 'What is playing in Spotify, a browser or any other player'});
+    const clipGroup = new Adw.PreferencesGroup({title: 'Clipboard'});
+    let into = island;
     const combo = (title, labels, selected, onPick) => {
         const row = new Adw.ComboRow({title, model: Gtk.StringList.new(labels), selected});
         row.connect('notify::selected', () => onPick(row.selected));
-        look.add(row);
+        into.add(row);
         return row;
     };
     const toggle = (title, subtitle, active, onChange) => {
         const row = new Adw.SwitchRow({title, subtitle, active});
         row.connect('notify::active', () => onChange(row.active));
-        look.add(row);
+        into.add(row);
         return row;
     };
     const sizes = Object.keys(SIZES);
@@ -345,15 +357,19 @@ switch:checked > slider { background: ${paper}; }
         i => { config.size = sizes[i]; save(); refresh(); });
     combo('Theme', ['Follow system', 'Dark', 'White'], THEMES.indexOf(config.theme),
         i => { config.theme = THEMES[i]; save(); applyTheme(); });
+    into = look;
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
+    into = musicGroup;
     toggle('Song change message', 'While Music is on, the island shows each new song for a moment', config.songMessage,
         v => { config.songMessage = v; save(); });
     toggle('Lyrics', 'Click the cover in Music to show the words, from lrclib.net. Only the song and artist are sent', config.lyrics,
         v => { config.lyrics = v; save(); });
+    into = clipGroup;
     const clipboardRow = toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });
+    into = look;
     toggle('Start at login', '', getAutostart(), setAutostart);
     const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
     shortcut.add_prefix(new Gtk.Image({icon_name: 'input-keyboard-symbolic'}));
@@ -372,12 +388,11 @@ switch:checked > slider { background: ${paper}; }
         config.editor = editors[i - 1] ?? '';
         save();
     });
-    page.add(look);
 
     // Colours of the island and its panel.
     const colorGroup = new Adw.PreferencesGroup({title: 'Colors', description: 'Text and icons switch to dark or light to stay readable'});
     const colors = config.colors;
-    const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 11, min_children_per_line: 11,
+    const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 11, min_children_per_line: 6,
         column_spacing: 0, row_spacing: 4, homogeneous: true, css_classes: ['swatches']});
     const swatch = (id, name, paint) => {
         const area = new Gtk.DrawingArea({content_width: 30, content_height: 30});
@@ -473,7 +488,6 @@ switch:checked > slider { background: ${paper}; }
         active: colors.music});
     musicRow.connect('notify::active', () => { colors.music = musicRow.active; save(); });
     colorGroup.add(musicRow);
-    page.add(colorGroup);
 
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
     const about = {claude: 'Limits (see below) and tokens', codex: 'Weekly limit and tokens, from its logs',
@@ -491,7 +505,6 @@ switch:checked > slider { background: ${paper}; }
         if (id === 'claude')
             win.providerRow = r;
     }
-    page.add(tools);
 
     const ai = new Adw.PreferencesGroup({title: 'AI limits'});
     const warn = new Adw.SwitchRow({title: 'Warn near a limit', subtitle: 'At 80%, 90% and 100%, while AI usage is switched on',
@@ -513,20 +526,81 @@ switch:checked > slider { background: ${paper}; }
         }
     });
     ai.add(claude);
-    page.add(ai);
 
-    const quit = new Adw.PreferencesGroup();
-    const row = new Adw.ButtonRow({title: 'Quit Quick Access', css_classes: ['destructive-action']});
-    row.connect('activated', () => {
+    // The window: sections in a sidebar, each page using the width it has. Wide windows put
+    // a page's groups in two columns.
+    const SECTIONS = [
+        ['features', 'Features', 'layout-grid', [top], [[onTab, quick], [more]]],
+        ['appearance', 'Appearance', 'palette', [], [[island], [colorGroup]]],
+        ['behavior', 'Behavior', 'zap', [], [[look], [shortcutGroup]]],
+        ['media', 'Music and clipboard', 'music', [], [[musicGroup], [clipGroup]]],
+        ['ai', 'AI usage', 'ai-brain', [], [[tools], [ai]]],
+    ];
+    const stack = new Gtk.Stack({transition_type: Gtk.StackTransitionType.CROSSFADE, transition_duration: 120});
+    for (const [id, , , full, columns] of SECTIONS) {
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 28, margin_top: 20, margin_bottom: 36,
+            margin_start: 24, margin_end: 24});
+        full.forEach(w => box.append(w));
+        const flow = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, homogeneous: true, min_children_per_line: 1,
+            max_children_per_line: columns.length, column_spacing: 28, row_spacing: 28, valign: Gtk.Align.START, css_classes: ['columns']});
+        for (const groups of columns) {
+            const column = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 28, valign: Gtk.Align.START, width_request: 300});
+            groups.forEach(g => column.append(g));
+            flow.append(column);
+            column.get_parent().focusable = false;
+        }
+        box.append(flow);
+        const clamp = new Adw.Clamp({maximum_size: 1560, tightening_threshold: 1200, child: box});
+        stack.add_named(new Gtk.ScrolledWindow({hscrollbar_policy: Gtk.PolicyType.NEVER, child: clamp}), id);
+    }
+
+    const list = new Gtk.ListBox({css_classes: ['navigation-sidebar'], vexpand: true});
+    for (const [id, title, icon] of SECTIONS) {
+        const line = new Gtk.Box({spacing: 12});
+        line.append(iconWidget(icon, 18));
+        line.append(new Gtk.Label({label: title, xalign: 0}));
+        const r = new Gtk.ListBoxRow({child: line});
+        r.section = id;
+        list.append(r);
+    }
+    const contentPage = new Adw.NavigationPage({title: SECTIONS[0][1], tag: 'content'});
+    const split = new Adw.NavigationSplitView({min_sidebar_width: 210, max_sidebar_width: 260, sidebar_width_fraction: 0.22});
+    list.connect('row-selected', (_l, r) => {
+        if (!r)
+            return;
+        stack.visible_child_name = r.section;
+        contentPage.title = SECTIONS.find(x => x[0] === r.section)[1];
+        split.show_content = true;
+    });
+    const show = id => list.select_row([...Array(SECTIONS.length).keys()].map(i => list.get_row_at_index(i)).find(r => r.section === id));
+    win.showSection = show;
+
+    const side = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+    side.append(list);
+    const foot = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4, margin_start: 12, margin_end: 12, margin_bottom: 12});
+    const quit = new Gtk.Button({css_classes: ['flat', 'quit'], tooltip_text: 'Close the island and its panel'});
+    const quitLine = new Gtk.Box({spacing: 12});
+    quitLine.append(iconWidget('x', 18));
+    quitLine.append(new Gtk.Label({label: 'Quit Quick Access', xalign: 0}));
+    quit.child = quitLine;
+    quit.connect('clicked', () => {
         Gio.Subprocess.new(GLib.shell_parse_argv(`${COMMAND} --quit`)[1], Gio.SubprocessFlags.NONE);
         win.close();
     });
-    quit.add(row);
-    page.add(quit);
-
-    const view = new Adw.ToolbarView({content: page});
-    view.add_top_bar(new Adw.HeaderBar());
-    win.content = view;
+    foot.append(quit);
+    side.append(foot);
+    const sideView = new Adw.ToolbarView({content: side});
+    sideView.add_top_bar(new Adw.HeaderBar({show_title: true, title_widget: new Adw.WindowTitle({title: 'Quick Access'})}));
+    split.sidebar = new Adw.NavigationPage({title: 'Quick Access', child: sideView});
+    const contentView = new Adw.ToolbarView({content: stack});
+    contentView.add_top_bar(new Adw.HeaderBar());
+    contentPage.child = contentView;
+    split.content = contentPage;
+    win.content = split;
+    const narrow = new Adw.Breakpoint({condition: Adw.BreakpointCondition.parse('max-width: 620sp')});
+    narrow.add_setter(split, 'collapsed', true);
+    win.add_breakpoint(narrow);
+    show('features');
     return {win, editAction};
 }
 
@@ -534,10 +608,15 @@ const app = new Adw.Application({application_id: `${APP_ID}.Settings`,
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (GLib.getenv('QUICK_ACCESS_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : 0)});
 app.connect('activate', () => {
     const win = app.active_window ?? buildWindow(app).win;
+    const [w, h] = (GLib.getenv('QUICK_ACCESS_SHOT_SIZE') ?? '').split('x').map(Number);
+    if (w && h)
+        win.set_default_size(w, h); // test hook
     win.present();
     // Test hook: render the window to a PNG and exit.
     const shot = GLib.getenv('QUICK_ACCESS_SHOT');
     if (shot) {
+        if (GLib.getenv('QUICK_ACCESS_SHOT_PAGE'))
+            win.showSection(GLib.getenv('QUICK_ACCESS_SHOT_PAGE'));
         if (GLib.getenv('QUICK_ACCESS_SHOT_EDIT'))
             editAction(win, config.actions[1], () => {});
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
@@ -554,6 +633,7 @@ app.connect('command-line', (_app, cmd) => {
     app.activate();
     if (cmd.get_arguments().includes('providers')) {
         const win = app.active_window;
+        win.showSection('ai');
         win.add_tick_callback(() => {
             const row = win.providerRow;
             if (!row.get_height())

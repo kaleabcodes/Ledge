@@ -44,7 +44,7 @@ History records only while "Clipboard history" is on in Settings. It stays in me
 | `usage.js` | Counts Claude Code and Codex tokens from local logs |
 | `claude-statusline.sh` | Optional: saves Claude plan limit percentages |
 
-In Settings, reorder feature tabs and quick actions within their groups. When all six slots are used, choose an item to replace. Set a keyboard shortcut near the panel preview. Projects open in your selected project editor, with separate controls for opening a terminal or both.
+Settings is a window with a sidebar (Features, Appearance, Behavior, Music and clipboard, AI usage); wide windows show two columns. Reorder feature tabs and quick actions within their groups. When all six slots are used, choose an item to replace. Set a keyboard shortcut under Behavior. Projects open in your selected project editor, with separate controls for opening a terminal or both.
 
 ### AI providers
 
