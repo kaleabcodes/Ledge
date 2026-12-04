@@ -479,7 +479,7 @@ export class Panel {
         });
         if (this.lyrics) {
             const cover = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER,
-                tooltip_text: this.lyricsOn ? 'Hide the lyrics' : 'Show the lyrics'}), 'cover');
+                tooltip_text: this.lyricsOn ? 'Hide lyrics' : 'Lyrics'}), 'cover');
             cover.add(art);
             cover.connect('clicked', () => {
                 this.lyricsOn = !this.lyricsOn;
@@ -622,7 +622,7 @@ export class Panel {
         scroll.add(lines);
         const stage = addClass(new Gtk.Overlay(), 'lyrics');
         stage.add(scroll);
-        const back = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Back to the song',
+        const back = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Back',
             halign: Gtk.Align.START, valign: Gtk.Align.START}), 'tool-icon', 'back');
         back.add(iconWidget('chevron-left', 17));
         back.connect('clicked', () => {
