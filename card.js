@@ -104,6 +104,18 @@ const css = (paper, ink, red) => `
 .qa.panel .empty-actions button:hover, .qa.panel .empty-actions button:focus { background: rgba(${ink},.17); }
 .qa.panel .selected { background: rgba(${ink},.16); border-radius: 10px; }
 .qa.panel .clip-more { opacity: .45; }
+.qa.panel .strip { padding: 4px 4px 10px; }
+.qa.panel button.clip-card { padding: 8px; border-radius: 14px; background: rgba(${ink},.05); color: rgb(${ink}); }
+.qa.panel button.clip-card:hover, .qa.panel button.clip-card:focus { background: rgba(${ink},.1); }
+.qa.panel .clip-card .preview.tile { border-radius: 10px; background: rgba(${ink},.07); padding: 8px; color: rgba(${ink},.7); }
+.qa.panel .clip-card .excerpt { font-size: 11.5px; color: rgba(${ink},.8); }
+.qa.panel .clip-card .host { font-size: 11px; color: rgba(${ink},.65); }
+.qa.panel .clip-card .kind { font-size: 11px; color: rgba(${ink},.55); margin-top: 8px; margin-bottom: 1px; }
+.qa.panel .clip-card .name { font-size: 13px; font-weight: 600; }
+.qa.panel .card-pin { margin: 8px; padding: 4px; border-radius: 10px; background: rgba(${ink},.55); color: ${paper}; }
+.qa.panel button.clip-more.on-card { margin: 4px; min-width: 24px; min-height: 24px; padding: 0; border-radius: 12px; opacity: 0;
+    background: rgba(${ink},.55); color: ${paper}; }
+.qa.panel .clip-row:hover button.clip-more.on-card, .qa.panel button.clip-more.on-card:focus { opacity: 1; }
 .qa.panel .clip-more:hover, .qa.panel .clip-more:focus, .qa.panel .clip-row:hover .clip-more { opacity: 1; }
 .qa.panel .pill { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
 .qa.panel .quick { border-top: 1px solid rgba(${ink},.1); padding-top: 8px; margin-top: 8px; }

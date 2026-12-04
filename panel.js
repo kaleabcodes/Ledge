@@ -751,8 +751,9 @@ export class Panel {
             chips.add(b);
         }
         this.area.add(chips);
-        const clear = new Gtk.Button({label: 'Clear all unpinned…', relief: Gtk.ReliefStyle.NONE, halign: Gtk.Align.END,
-            sensitive: all.some(i => !i.pinned)});
+        const clear = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER, tooltip_text: 'Clear all unpinned…',
+            sensitive: all.some(i => !i.pinned)}), 'tool-icon');
+        clear.add(iconWidget('trash', 16));
         clear.connect('clicked', () => {
             this._clear();
             const ids = new Set(this.history.items.filter(i => !i.pinned).map(i => i.id));
@@ -768,8 +769,144 @@ export class Panel {
             this.area.show_all();
             cancel.grab_focus();
         });
-        this.area.add(clear);
-        this._list(items.map(i => this._clip(i)));
+        chips.pack_end(clear, false, false, 0);
+        this._strip(items.slice(0, 60).map(i => this._clipCard(i)));
+    }
+
+    // Cards in one row that scrolls sideways; the mouse wheel scrolls it too.
+    _strip(cards) {
+        const row = addClass(new Gtk.Box({spacing: 10}), 'strip');
+        cards.forEach(c => row.add(c));
+        const scroll = new Gtk.ScrolledWindow({vscrollbar_policy: Gtk.PolicyType.NEVER, hscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
+            propagate_natural_height: true});
+        scroll.add(row);
+        scroll.connect('scroll-event', (_w, ev) => {
+            const adj = scroll.get_hadjustment();
+            const [, dx, dy] = ev.get_scroll_deltas();
+            const [okDir, dir] = ev.get_scroll_direction();
+            let step = dy || dx;
+            if (okDir)
+                step = {[Gdk.ScrollDirection.UP]: -1, [Gdk.ScrollDirection.DOWN]: 1, [Gdk.ScrollDirection.LEFT]: -1, [Gdk.ScrollDirection.RIGHT]: 1}[dir] ?? 0;
+            if (!step)
+                return false;
+            adj.set_value(adj.get_value() + step * (okDir ? 120 : 60));
+            return true;
+        });
+        // Keep the focused card in sight when moving with the keyboard.
+        row.set_focus_hadjustment(scroll.get_hadjustment());
+        this.area.add(scroll);
+        return scroll;
+    }
+
+    // One copied item as a card: a big preview, then what it is, its name and when.
+    _clipCard(item) {
+        const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE}), 'clip-card');
+        const box = vbox(0);
+        box.add(this._preview(item));
+        b.add(box);
+        const what = item.text?.trim().slice(0, 600) ?? item.files?.map(baseName).join('\n') ?? titleOf(item);
+        b.tooltip_text = `${what}\n${item.pinned ? 'Pinned' : `Copied ${ago(item.time) === 'just now' ? 'just now' : `${ago(item.time)} ago`}`}`;
+        b.connect('clicked', () => this._copy(item));
+        b.connect('button-press-event', (_w, ev) => {
+            if (ev.get_button()[1] !== 3)
+                return false;
+            this._openMenu(item, b, ev);
+            return true;
+        });
+        b.connect('popup-menu', () => {
+            this._openMenu(item, b, null);
+            return true;
+        });
+        // The actions button sits on the card's corner; a pin on the other.
+        const over = addClass(new Gtk.Overlay(), 'clip-row');
+        over.add(b);
+        const more = addClass(new Gtk.Button({label: '⋯', tooltip_text: 'Clipboard item actions', relief: Gtk.ReliefStyle.NONE,
+            halign: Gtk.Align.END, valign: Gtk.Align.START}), 'clip-more', 'on-card');
+        more.get_accessible().set_name('Clipboard item actions');
+        more.connect('clicked', () => this._openMenu(item, more, null));
+        over.add_overlay(more);
+        if (item.pinned) {
+            const pin = addClass(new Gtk.Box({halign: Gtk.Align.START, valign: Gtk.Align.START}), 'card-pin');
+            pin.add(iconWidget('pin', 12, 14));
+            over.add_overlay(pin);
+            over.set_overlay_pass_through(pin, true);
+        }
+        this.focusTargets.set(item.id, b);
+        this.focusTargets.set(`menu:${item.id}`, more);
+        return over;
+    }
+
+    // The top of a card: the picture itself, the colour, the first lines of text, or an icon.
+    _preview(item) {
+        const W = 150, H = 110;
+        let image = item.image;
+        const path = item.type === 'files' && item.files.length === 1 ? pathOf(item.files[0]) : null;
+        if (/\.(png|jpe?g|webp|gif|svg)$/i.test(path ?? '')) {
+            try {
+                image = GdkPixbuf.Pixbuf.new_from_file_at_size(path, 2 * W, 2 * W);
+            } catch {
+                // unreadable: show the icon
+            }
+        }
+        const c = new Gdk.RGBA();
+        const color = item.type === 'color' && c.parse(item.text.trim());
+        if (image || color) {
+            const area = addClass(new Gtk.DrawingArea({width_request: W, height_request: H}), 'preview');
+            let scaled = null;
+            area.connect('draw', (w, cr) => {
+                const r = 10;
+                cr.newSubPath();
+                cr.arc(W - r, r, r, -Math.PI / 2, 0);
+                cr.arc(W - r, H - r, r, 0, Math.PI / 2);
+                cr.arc(r, H - r, r, Math.PI / 2, Math.PI);
+                cr.arc(r, r, r, Math.PI, 1.5 * Math.PI);
+                cr.closePath();
+                cr.clip();
+                if (color) {
+                    cr.setSourceRGBA(c.red, c.green, c.blue, c.alpha);
+                    cr.paint();
+                } else {
+                    // Fill the box, cutting what does not fit.
+                    const f = w.get_scale_factor(), k = Math.max(W / image.get_width(), H / image.get_height());
+                    if (!scaled)
+                        scaled = image.scale_simple(Math.max(1, Math.round(image.get_width() * k * f)),
+                            Math.max(1, Math.round(image.get_height() * k * f)), GdkPixbuf.InterpType.BILINEAR);
+                    cr.save();
+                    cr.scale(1 / f, 1 / f);
+                    Gdk.cairo_set_source_pixbuf(cr, scaled, (W * f - scaled.get_width()) / 2, (H * f - scaled.get_height()) / 2);
+                    cr.paint();
+                    cr.restore();
+                }
+                cr.$dispose();
+                return false;
+            });
+            return area;
+        }
+        const tile = addClass(new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, width_request: W, height_request: H}), 'preview', 'tile');
+        if (item.type === 'text') {
+            const words = new Gtk.Label({label: item.text.trim().replace(/\s+/g, ' ').slice(0, 220), wrap: true, lines: 5,
+                ellipsize: Pango.EllipsizeMode.END, xalign: 0, yalign: 0, max_width_chars: 18, width_chars: 18, valign: Gtk.Align.START});
+            words.wrap_mode = Pango.WrapMode.WORD_CHAR;
+            tile.add(addClass(words, 'excerpt'));
+            return tile;
+        }
+        const icon = iconWidget(item.type === 'link' ? 'link' : KIND_ICON[item.type] ?? 'files', 26, 30);
+        icon.valign = Gtk.Align.CENTER;
+        icon.vexpand = true;
+        tile.add(icon);
+        if (item.type === 'link') {
+            let host = '';
+            try {
+                host = GLib.Uri.parse(item.text.trim(), GLib.UriFlags.NONE).get_host()?.replace(/^www\./, '') ?? '';
+            } catch {
+                // not a full link
+            }
+            if (host)
+                tile.add(addClass(label(host, null, {max_width_chars: 15}), 'host'));
+        } else if (item.type === 'files') {
+            tile.add(addClass(label(titleOf(item), null, {max_width_chars: 15}), 'host'));
+        }
+        return tile;
     }
 
     _clip(item) {

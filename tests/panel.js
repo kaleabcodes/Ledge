@@ -14,7 +14,7 @@ const wait = () => new Promise(resolve => GLib.timeout_add(0, 40, () => { resolv
 function widgets(root) {
     return [root, ...(root.get_children?.() ?? []).flatMap(widgets)];
 }
-const button = name => widgets(p.area).find(w => w instanceof Gtk.Button && w.label === name);
+const button = name => widgets(p.area).find(w => w instanceof Gtk.Button && (w.label === name || w.tooltip_text === name));
 const labels = () => widgets(p.area).filter(w => w instanceof Gtk.Label).map(w => w.label);
 let state = 'loading', rows = [], providerPage;
 const history = new ClipboardHistory({enabled: () => true, onChange: () => p.refresh()});
