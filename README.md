@@ -9,6 +9,7 @@ A small island on the left, right or top edge of the screen for Ubuntu (GNOME, W
 ./main.js --toggle     # open or close the panel
 ./main.js --open ai    # open a card directly
 ./main.js --settings   # settings (or right-click the island)
+./main.js --try-warning  # show what a limit warning looks like
 ./main.js --quit
 ```
 

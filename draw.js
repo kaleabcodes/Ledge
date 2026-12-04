@@ -5,7 +5,7 @@ import {paintIcon} from './icons.js';
 const SHOULDER = 26; // the curve where the island meets the screen edge
 const PEEK = 6;
 // Depth from the edge, length along it, inner corner, outward shoulder.
-const SIDE_SHAPES = {closed: [44, 116, 22, SHOULDER], hidden: [PEEK, 84, 6, 10], message: [226, 76, 30, SHOULDER]};
+const SIDE_SHAPES = {closed: [44, 116, 22, SHOULDER], hidden: [PEEK, 84, 6, 10], message: [246, 76, 30, SHOULDER]};
 // On top everything lies down: shallow and wide.
 const TOP_SHAPES = {closed: [40, 160, 20, 20], hidden: [PEEK, 110, 6, 10], message: [72, 280, 30, SHOULDER]};
 const shapesFor = side => side === 'top' ? TOP_SHAPES : SIDE_SHAPES;

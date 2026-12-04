@@ -19,6 +19,7 @@ export class EdgeTab {
         this.config = loadConfig();
         this.hide = this.near = this.message = 0;
         this.live = this.note = null;
+        this._queue = []; // messages waiting for the island
         this.hidden = false;
         this._desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this.dragging = this.inside = false;
@@ -93,17 +94,28 @@ export class EdgeTab {
         this.win.queue_draw();
     }
 
-    // Stretch the island to show a short message.
+    // Stretch the island to show a short message: {icon, title, text, ms}. Messages take turns,
+    // and wait while the panel covers the island.
     announce(note) {
-        this.note = note;
+        this._queue.push(note);
+        this._next();
+    }
+
+    _next() {
+        if (this._messageId || this.covered || !this._queue.length)
+            return;
+        this.note = this._queue.shift();
         this._setHidden(false);
         this._stretch(1);
-        if (this._messageId)
-            GLib.source_remove(this._messageId);
-        this._messageId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, MESSAGE_MS, () => {
-            this._messageId = 0;
+        this._messageId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.note.ms ?? MESSAGE_MS, () => {
             this._stretch(0);
-            this._scheduleHide();
+            // The next one comes after this one has shrunk back.
+            this._messageId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+                this._messageId = 0;
+                this._scheduleHide();
+                this._next();
+                return GLib.SOURCE_REMOVE;
+            });
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -148,8 +160,10 @@ export class EdgeTab {
     setCovered(covered) {
         this.inside = false;
         this._hover(false);
+        this.covered = covered;
         this.win.visible = !covered;
         if (!covered) {
+            this._next();
             this._quietUntil = GLib.get_monotonic_time() + 500000; // hover mode: do not reopen at once
             this.win.move(this.x, this.y);
             this._updateInput();

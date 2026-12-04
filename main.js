@@ -1,5 +1,5 @@
 #!/usr/bin/env -S gjs -m
-// Usage: main.js [--toggle | --open <card> | --settings | --quit]
+// Usage: main.js [--toggle | --open <card> | --settings | --try-warning | --quit]
 import Gdk from 'gi://Gdk?version=3.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -174,6 +174,9 @@ app.connect('command-line', (_a, cmd) => {
             return GLib.SOURCE_CONTINUE;
         });
     }
+    // Shows what a limit warning looks like.
+    if (args.includes('--try-warning'))
+        tab.announce({icon: 'claude', ms: 6000, title: 'Claude: 8% left', text: 'Week, resets Fri 13:00'});
     if (args.includes('--toggle'))
         togglePanel();
     if (cardType)

@@ -15,7 +15,7 @@ check('quiet below 80', newWarnings(at(79.9), warned).length === 0);
 check('warns at 80', newWarnings(at(80), warned).length === 1);
 check('not twice', newWarnings(at(85, 1e6 + 60), warned).length === 0);
 check('warns at 90', newWarnings(at(93), warned).length === 1);
-check('warns at 100', newWarnings(at(100), warned)[0]?.text.startsWith('Limit reached'));
+check('warns at 100', newWarnings(at(100), warned)[0]?.title === 'Claude: 0% left');
 check('new window warns again', newWarnings(at(81, 2e6), warned).length === 1);
 check('a reset window is quiet', newWarnings(at(95, null), {}).length === 0);
 

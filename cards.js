@@ -287,8 +287,9 @@ export function newWarnings(limits, warned) {
                 continue;
             warned[key] = {level, resets: l.resets};
             const at = GLib.DateTime.new_from_unix_local(Math.floor(l.resets)).format('%a %H:%M');
-            out.push({icon: tool, title: `${name} ${l.title.toLowerCase()}: ${Math.floor(l.used)}%`,
-                text: level === 100 ? `Limit reached, resets ${at}` : `Resets ${at}`});
+            // Short enough for the island: what is left, then which limit and when it resets.
+            out.push({icon: tool, ms: 6000, title: `${name}: ${level === 100 ? 0 : Math.max(1, Math.ceil(100 - l.used))}% left`,
+                text: `${l.title}, resets ${at}`});
         }
     }
     return out;

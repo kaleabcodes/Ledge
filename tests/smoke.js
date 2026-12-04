@@ -102,7 +102,15 @@ for (const side of ['left', 'right', 'top']) {
     saveState({side: 'right', rel: 0.5}); await wait(400);
     t.announce({icon: 'zap', title: 'Hi', text: ''}); await wait(600);
     check('message stretches the island', t.message === 1);
-    await wait(3500);
+    t.announce({icon: 'claude', title: 'Second', text: ''}); await wait(2000);
+    check('messages take turns', t.message === 1 && t.note.title === 'Hi' && t._queue.length === 1);
+    await wait(2000);
+    check('then the next one shows', t.message === 1 && t.note.title === 'Second');
+    t.setCovered(true); t.announce({icon: 'zap', title: 'Later', text: ''}); await wait(4600);
+    check('waits while the panel is open', t.note.title === 'Second' && t._queue.length === 1);
+    t.setCovered(false); await wait(4600);
+    check('shows once it closes', t.note.title === 'Later');
+    await wait(4000);
     check('message goes away', t.message === 0);
     saveConfig({size: 'large', actions: defaults}); await wait(500);
     check('large size resizes and stays on the edge', t.win.get_window().get_width() === Math.round(W * 1.4) &&
