@@ -95,7 +95,7 @@ function togglePanel() {
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
         usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
-        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live?.length,
+        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live,
         onSettings: openSettings,
         onClosed: () => {
             panel = null;

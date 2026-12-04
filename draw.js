@@ -1,5 +1,6 @@
 // Pure layout + Cairo drawing. One island on the screen edge that changes shape: closed,
 // stretched into a short message, or grown into the panel.
+import Cairo from 'cairo';
 import {paintIcon} from './icons.js';
 
 const SHOULDER = 26; // the curve where the island meets the screen edge
@@ -10,14 +11,16 @@ const SIDE_SHAPES = {closed: [44, 116, 22, SHOULDER], hidden: [PEEK, 84, 6, 10],
 const TOP_SHAPES = {closed: [40, 160, 20, 20], hidden: [PEEK, 110, 6, 10], message: [72, 280, 30, SHOULDER]};
 const shapesFor = side => side === 'top' ? TOP_SHAPES : SIDE_SHAPES;
 const MOST = 4, STEP = 54; // live items, and how far apart they are on the sides
-// The closed island has room for two live items and grows for more.
+// The closed island grows to fit its live items, with PAD free at both ends.
 // On the sides each item is a ring with its figure below (46 high), with PAD above and below.
 const PAD = 24;
-function closedShape(side, items = 0) {
+// live: the items, or only how many (then each is as wide as the widest can be).
+function closedShape(side, live = []) {
     const [depth, length, ...rest] = shapesFor(side).closed;
+    const items = typeof live === 'number' ? Array(live).fill({text: '100%'}) : live ?? [];
     if (side === 'top')
-        return [depth, length + Math.max(0, items - 2) * 84, ...rest];
-    return [depth, items > 1 ? Math.max(length, (items - 1) * STEP + 46 + 2 * PAD) : length, ...rest];
+        return [depth, items.length ? Math.max(length, rowWidth(items) + 2 * PAD) : length, ...rest];
+    return [depth, items.length > 1 ? Math.max(length, (items.length - 1) * STEP + 46 + 2 * PAD) : length, ...rest];
 }
 const SHADOW = 14;
 export const W = 264; // room for a message
@@ -41,14 +44,14 @@ export const hubSpot = side => toWindow(side, DRAG_X, CY);
 function islandShape({side, live, hide = 0, message = 0, near = 0}) {
     const mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k));
     const shapes = shapesFor(side);
-    const closed = mix(closedShape(side, live?.length), shapes.hidden, hide);
+    const closed = mix(closedShape(side, live), shapes.hidden, hide);
     closed[0] += 5 * near * (1 - hide);
     return mix(closed, shapes.message, message);
 }
 
 // Area that receives the mouse; everything else is click-through.
 export function inputRect({side, live, hidden}) {
-    const closed = closedShape(side, live?.length), w = hidden ? PEEK : closed[0], half = closed[1] / 2;
+    const closed = closedShape(side, live), w = hidden ? PEEK : closed[0], half = closed[1] / 2;
     return side === 'top' ? {x: CY - half, y: 0, width: 2 * half, height: w}
         : {x: side === 'left' ? 0 : W - w, y: CY - half, width: w, height: 2 * half};
 }
@@ -130,10 +133,15 @@ function liveIcon(cr, item, x, y, r, small, big, theme, alpha) {
 }
 
 // Live activity on top: icon and text side by side, centred on x, y.
+const ICON = 28, GAP = 6, BETWEEN = 14;
+const measure = new Cairo.Context(new Cairo.ImageSurface(Cairo.Format.ARGB32, 1, 1));
+const itemWidths = (cr, live) => live.map(item => ICON + GAP + text(cr, item.text, 12.5, true).xAdvance);
+function rowWidth(live) {
+    return itemWidths(measure, live).reduce((a, b) => a + b, 0) + BETWEEN * (live.length - 1);
+}
 function liveRow(cr, live, x, y, theme, alpha) {
-    const ICON = 28, GAP = 6, BETWEEN = 14;
-    const widths = live.map(item => ICON + GAP + text(cr, item.text, 12.5, true).xAdvance);
-    let left = x - (widths.reduce((a, b) => a + b, 0) + BETWEEN * (live.length - 1)) / 2;
+    const widths = itemWidths(cr, live);
+    let left = x - rowWidth(live) / 2;
     live.forEach((item, i) => {
         liveIcon(cr, item, left + ICON / 2, y, 13, 14, 19, theme, alpha);
         text(cr, item.text, 12.5, true);
@@ -159,7 +167,7 @@ function toEdge(cr, side, centre, edge = W) {
 }
 
 // The panel: the closed island (t 0, around `from`) grown to its full size (t 1, around
-// `centre`). items: how many live items the closed one shows. Both are positions along the edge.
+// `centre`). items: the live items the closed one shows. Both are positions along the edge.
 export const PANEL_SHOULDER = SHOULDER;
 export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, length, t, scale, light}) {
     cr.save();

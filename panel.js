@@ -33,7 +33,7 @@ let lastView = null; // type of the tab that was open
 
 export class Panel {
     // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the
-    // closed island. items: how many live items that island shows.
+    // closed island. items: the live items that island shows.
     constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, history, clipboardOn, run, onSettings, onClosed}) {
         Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
