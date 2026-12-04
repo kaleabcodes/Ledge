@@ -56,11 +56,38 @@ export function inputRect({side, live, hidden}) {
         : {x: side === 'left' ? 0 : W - w, y: CY - half, width: w, height: 2 * half};
 }
 
+// Which live item is at x, y (window space at 1x), or -1.
+export function liveItemAt({side, live}, x, y) {
+    if (!live?.length)
+        return -1;
+    if (side === 'top') {
+        let left = CY - rowWidth(live) / 2;
+        const widths = itemWidths(measure, live);
+        for (let i = 0; i < live.length; i++) {
+            if (x >= left - BETWEEN / 2 && x <= left + widths[i] + BETWEEN / 2)
+                return i;
+            left += widths[i] + BETWEEN;
+        }
+        return -1;
+    }
+    const i = Math.round((y - CY + 9) / STEP + (live.length - 1) / 2);
+    return i >= 0 && i < live.length ? i : -1;
+}
+
 // Soft greys: no pure black or pure white.
 const DARK = {surface: 0.15, line: 1, ink: 0.91};
 const LIGHT = {surface: 0.965, line: 0, ink: 0.2};
 
 const grey = (cr, v, a) => cr.setSourceRGBA(v, v, v, a);
+
+// A colour theme replaces the greys: fill is one colour or two (a gradient, at angle degrees),
+// and ink is chosen to stay readable on it. Null = the soft greys.
+let custom = null;
+export function setTheme(t) {
+    custom = t ? {line: 1, ...t} : null;
+}
+const themeFor = light => custom ?? (light ? LIGHT : DARK);
+export const currentTheme = () => custom;
 const circle = (cr, x, y, r) => { cr.newSubPath(); cr.arc(x, y, r, 0, 2 * Math.PI); };
 
 // Soft shadow, surface and hairline around a path. `path(grow)` draws it.
@@ -71,7 +98,15 @@ function surface(cr, theme, alpha, path) {
         cr.fill();
     }
     path(0);
-    grey(cr, theme.surface, alpha);
+    if (theme.fill) {
+        const [x1, y1, x2, y2] = cr.fillExtents(), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+        const a = (theme.angle ?? 0) * Math.PI / 180, half = (Math.abs(Math.cos(a)) * (x2 - x1) + Math.abs(Math.sin(a)) * (y2 - y1)) / 2;
+        const pat = new Cairo.LinearGradient(cx - Math.cos(a) * half, cy - Math.sin(a) * half, cx + Math.cos(a) * half, cy + Math.sin(a) * half);
+        theme.fill.forEach((c, i) => pat.addColorStopRGBA(theme.fill.length > 1 ? i / (theme.fill.length - 1) : 0, ...c, alpha));
+        cr.setSource(pat);
+    } else {
+        grey(cr, theme.surface, alpha);
+    }
     cr.fill();
     path(-0.5);
     grey(cr, theme.line, 0.1 * alpha);
@@ -221,7 +256,7 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
     cr.paint();
     cr.setOperator(2); // OVER
     const shape = closedShape(side, items).map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
-    surface(cr, light ? LIGHT : DARK, 1, g => {
+    surface(cr, themeFor(light), 1, g => {
         cr.save();
         toEdge(cr, side, lerp(from, centre, t), edge);
         islandPath(cr, shape, g);
@@ -237,7 +272,7 @@ export function draw(cr, s) {
     cr.setOperator(0); // CLEAR
     cr.paint();
     cr.setOperator(2); // OVER
-    const theme = s.light ? LIGHT : DARK;
+    const theme = themeFor(s.light);
     const left = s.side === 'left', onTop = s.side === 'top';
     const at = (x, y) => toWindow(s.side, x, y);
     const shape = islandShape(s), ink = [theme.ink, theme.ink, theme.ink];

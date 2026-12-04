@@ -70,3 +70,16 @@ show('ai');
 button('Configure AI providers').clicked();
 check(providerPage === 'providers', 'configuration action requests provider settings');
 p.destroy();
+
+// Clicking the music ring on the island opens the music controller by itself.
+const song = {name: 'x', identity: 'Fake', status: 'Playing', meta: {title: 'Lame Bora', artist: 'Teddy Afro', length: 478e6}, CanSeek: true};
+const media = {current: song, list: [song], cover: () => null, position: () => 60e6, syncPosition() {}, playPause() { song.played = true; }};
+const m = new Panel({area: {x: 0, y: 0, width: 1280, height: 800}, side: 'right', scale: 1, centerX: 1200,
+    centerY: 400, light: false, actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => [],
+    pinned: () => [], togglePin() {}, history, clipboardOn: true, media, only: 'media', onSettings() {}, onClosed() {}});
+check(m.tabs.length === 1 && !m.tabs[0].button && !m.closer, 'music controller has no tabs');
+check(widgets(m.area).some(w => w.label === 'Lame Bora') && m.box.width < 470, 'music controller shows the song, narrower');
+m.focusTargets.get('play').clicked();
+check(song.played, 'music controller plays and pauses');
+m.destroy();
+

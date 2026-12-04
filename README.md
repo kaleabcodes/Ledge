@@ -17,7 +17,8 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 ## Features
 
-- Music: what is playing in Spotify, a browser or any MPRIS player, with cover, a bar to jump and the player's buttons. Pin it to keep the song on the island; each new song shows there for a moment
+- Colors: soft greys by default, or a preset (solid or gradient), your own colour or gradient, or **Follow the music** to take the colours from the playing song's cover. Text and icons switch to dark or light to stay readable
+- Music: what is playing in Spotify, a browser or any MPRIS player, with cover, a bar to jump and the player's buttons. Pin it to keep the song on the island; click it there to open the music controller by itself. Click the cover to show the lyrics full size (from lrclib.net, timed when available, following the song). Each new song shows there for a moment
 - Cards: AI usage (Claude, Codex, Antigravity, Cursor, Copilot, OpenCode), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
 - Your own actions: open an app, folder or link, or run a command
 - Up to 6 in the panel, each switched on or off in settings
@@ -74,6 +75,8 @@ QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
 QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
 tests/media.sh           # music, against a pretend player
+gjs -m tests/lyrics.js   # lyrics, offline
+gjs -m tests/colors.js   # island colours
 packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VERSION for each release so apt installs it
 ```
 

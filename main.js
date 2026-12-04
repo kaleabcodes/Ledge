@@ -16,6 +16,8 @@ const {CARDS, ai, checkServers, aiLive, aiRows, announceLimits, aiUsage, limitsP
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
 const {Media, clock, shared} = await import('./media.js');
+const {setTheme} = await import('./draw.js');
+const {chosenTheme, coverTheme} = await import('./colors.js');
 const {APP_ID, loadState, saveState} = await import('./config.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -73,6 +75,20 @@ function updateLive() {
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
 }
+// The island's colours: from the playing song's cover when asked, else the chosen ones.
+let colorKey = null;
+function applyColors() {
+    const p = media?.current, cover = p?.status === 'Playing' ? media.cover(p) : null;
+    const t = tab.config.colors.music && cover && musicOn() ? coverTheme(cover) : null;
+    const next = t ?? chosenTheme(tab.config.colors);
+    const key = JSON.stringify(next);
+    if (key === colorKey)
+        return;
+    colorKey = key;
+    setTheme(next);
+    tab.win?.queue_draw();
+}
+
 // A new song: the island shows it with its cover, once the cover has loaded (or after a moment).
 function announceSong(p) {
     if (!musicOn() || !tab.config.songMessage || tab.covered)
@@ -115,7 +131,8 @@ function togglePin(id) {
 }
 const clipboardOn = () => tab.config.clipboard;
 const history = new ClipboardHistory({enabled: clipboardOn, onChange: () => panel?.refresh()});
-function togglePanel() {
+// item: the live item clicked on the island. The music one opens the music controller alone.
+function togglePanel(item = null) {
     if (panel) {
         panel.close();
         return;
@@ -124,7 +141,7 @@ function togglePanel() {
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
         usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
-        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live, media,
+        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live, media, only: item?.icon === 'music' ? 'media' : null, lyrics: tab.config.lyrics,
         onSettings: openSettings,
         onClosed: () => {
             panel = null;
@@ -175,7 +192,8 @@ app.connect('command-line', (_a, cmd) => {
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
         history.watch();
         timer.onChange = updateLive;
-        media = shared.media = new Media({onChange: () => { updateLive(); panel?.refresh(); }, onTrack: announceSong});
+        media = shared.media = new Media({onChange: () => { applyColors(); updateLive(); panel?.refresh(); }, onTrack: announceSong});
+        applyColors();
         // The ring and time on the island move while a pinned song plays.
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
             if (musicLive())
@@ -195,7 +213,9 @@ app.connect('command-line', (_a, cmd) => {
             pollUsage();
             return GLib.SOURCE_CONTINUE;
         });
+        // Settings were saved.
         tab.onReload = () => {
+            applyColors();
             pollServers().catch(logError);
             const changed = `${ai.off}` !== `${tab.config.aiOff}`;
             ai.off = tab.config.aiOff;

@@ -2,6 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {ICONS} from './icons.js';
+import {cleanColors} from './colors.js';
 
 export const APP_ID = 'dev.kaleabcodes.QuickAccess';
 export const MAX_ACTIONS = 6; // shown on the tab at once
@@ -128,8 +129,10 @@ export function loadConfig() {
             : ['cursor'], // it uses a login token, so it has to be switched on
         warnings: c.warnings !== false,
         songMessage: c.songMessage !== false,
+        lyrics: c.lyrics !== false,
         size: Object.hasOwn(SIZES, c.size) ? c.size : 'medium',
         theme: THEMES.includes(c.theme) ? c.theme : 'system',
+        colors: cleanColors(c.colors),
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),
     };
 }

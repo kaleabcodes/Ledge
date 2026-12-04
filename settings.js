@@ -5,8 +5,10 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
+import Cairo from 'cairo';
 import {APP_ID, EDITORS, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
+import {DIRECTIONS, PRESETS, rgb, toHex} from './colors.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
@@ -187,7 +189,11 @@ export function buildWindow(app) {
 list.boxed-list { border-radius: 18px; box-shadow: none; }
 list.boxed-list > row:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
 list.boxed-list > row:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
-switch:checked > slider { background: ${paper}; }`);
+switch:checked > slider { background: ${paper}; }
+.swatches { padding: 10px 12px; }
+.swatches button.swatch { padding: 3px; min-width: 0; min-height: 0; border-radius: 99px; background: none; box-shadow: none; }
+.swatches button.swatch:checked { box-shadow: inset 0 0 0 2px rgb(${ink}); }
+.swatches button.swatch:hover { background: rgba(${ink},.08); }`);
     };
     const applyTheme = () => {
         style.color_scheme = {system: Adw.ColorScheme.DEFAULT, dark: Adw.ColorScheme.FORCE_DARK,
@@ -344,6 +350,8 @@ switch:checked > slider { background: ${paper}; }`);
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
     toggle('Song change message', 'While Music is on, the island shows each new song for a moment', config.songMessage,
         v => { config.songMessage = v; save(); });
+    toggle('Lyrics', 'Click the cover in Music to show the words, from lrclib.net. Only the song and artist are sent', config.lyrics,
+        v => { config.lyrics = v; save(); });
     const clipboardRow = toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });
     toggle('Start at login', '', getAutostart(), setAutostart);
@@ -365,6 +373,107 @@ switch:checked > slider { background: ${paper}; }`);
         save();
     });
     page.add(look);
+
+    // Colours of the island and its panel.
+    const colorGroup = new Adw.PreferencesGroup({title: 'Colors', description: 'Text and icons switch to dark or light to stay readable'});
+    const colors = config.colors;
+    const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 11, min_children_per_line: 11,
+        column_spacing: 0, row_spacing: 4, homogeneous: true, css_classes: ['swatches']});
+    const swatch = (id, name, paint) => {
+        const area = new Gtk.DrawingArea({content_width: 30, content_height: 30});
+        area.set_draw_func((_w, cr, width, height) => {
+            cr.arc(width / 2, height / 2, 15, 0, 2 * Math.PI);
+            cr.clip();
+            paint(cr, width, height);
+            cr.$dispose();
+        });
+        const b = new Gtk.ToggleButton({child: area, tooltip_text: name, active: colors.preset === id, css_classes: ['swatch']});
+        b.connect('toggled', () => {
+            if (!b.active) {
+                if (colors.preset === id)
+                    b.active = true; // one is always chosen
+                return;
+            }
+            colors.preset = id;
+            for (const other of swatchButtons)
+                if (other !== b)
+                    other.active = false;
+            showCustom();
+            save();
+        });
+        swatchButtons.push(b);
+        swatches.append(b);
+        return area;
+    };
+    const swatchButtons = [];
+    const fill = (cr, list, w, h, angle = 0) => {
+        if (list.length === 1) {
+            cr.setSourceRGB(...list[0]);
+        } else {
+            const a = angle * Math.PI / 180;
+            const pat = new Cairo.LinearGradient(w / 2 - Math.cos(a) * w / 2, h / 2 - Math.sin(a) * h / 2, w / 2 + Math.cos(a) * w / 2, h / 2 + Math.sin(a) * h / 2);
+            list.forEach((c, i) => pat.addColorStopRGB(i, ...c));
+            cr.setSource(pat);
+        }
+        cr.paint();
+    };
+    swatch('grey', 'Soft grey (follows Theme)', (cr, w, h) => {
+        cr.setSourceRGB(0.965, 0.965, 0.965);
+        cr.paint();
+        cr.moveTo(w, 0);
+        cr.lineTo(w, h);
+        cr.lineTo(0, h);
+        cr.closePath();
+        cr.setSourceRGB(0.15, 0.15, 0.15);
+        cr.fill();
+    });
+    for (const [id, [name, list]] of Object.entries(PRESETS))
+        swatch(id, name, (cr, w, h) => fill(cr, list.map(rgb), w, h));
+    const customSwatch = swatch('custom', 'Your colors', (cr, w, h) => {
+        fill(cr, (colors.gradient ? colors.custom : colors.custom.slice(0, 1)).map(rgb), w, h, DIRECTIONS[colors.direction]);
+        const c = rgb(colors.custom[0]), dark = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.55;
+        paintIcon(cr, 'palette', w / 2, h / 2, 16, dark ? [0.14, 0.14, 0.14] : [0.96, 0.96, 0.96], 1);
+    });
+    colorGroup.add(new Adw.PreferencesRow({child: swatches, activatable: false, title: 'Colors'}));
+
+    const pickColor = (title, index) => {
+        const rgba = new Gdk.RGBA();
+        rgba.parse(colors.custom[index] ?? colors.custom[0]);
+        const button = new Gtk.ColorDialogButton({dialog: new Gtk.ColorDialog({with_alpha: false, title}), rgba, valign: Gtk.Align.CENTER});
+        button.connect('notify::rgba', () => {
+            const c = button.rgba;
+            colors.custom[index] = toHex([c.red, c.green, c.blue]);
+            if (colors.custom.length < 2)
+                colors.custom[1] = colors.custom[0];
+            customSwatch.queue_draw();
+            save();
+        });
+        const row = new Adw.ActionRow({title, activatable_widget: button});
+        row.add_suffix(button);
+        colorGroup.add(row);
+        return row;
+    };
+    const firstRow = pickColor('Color', 0);
+    const gradientRow = new Adw.SwitchRow({title: 'Gradient', subtitle: 'Blend into a second color', active: colors.gradient});
+    colorGroup.add(gradientRow);
+    const secondRow = pickColor('Second color', 1);
+    const directions = Object.keys(DIRECTIONS);
+    const directionRow = new Adw.ComboRow({title: 'Direction', model: Gtk.StringList.new(['Across', 'Down', 'Diagonal']),
+        selected: directions.indexOf(colors.direction)});
+    directionRow.connect('notify::selected', () => { colors.direction = directions[directionRow.selected]; customSwatch.queue_draw(); save(); });
+    colorGroup.add(directionRow);
+    gradientRow.connect('notify::active', () => { colors.gradient = gradientRow.active; showCustom(); customSwatch.queue_draw(); save(); });
+    function showCustom() {
+        const on = colors.preset === 'custom';
+        firstRow.visible = gradientRow.visible = on;
+        secondRow.visible = directionRow.visible = on && colors.gradient;
+    }
+    showCustom();
+    const musicRow = new Adw.SwitchRow({title: 'Follow the music', subtitle: 'While a song plays, colors come from its cover (needs Music)',
+        active: colors.music});
+    musicRow.connect('notify::active', () => { colors.music = musicRow.active; save(); });
+    colorGroup.add(musicRow);
+    page.add(colorGroup);
 
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
     const about = {claude: 'Limits (see below) and tokens', codex: 'Weekly limit and tokens, from its logs',

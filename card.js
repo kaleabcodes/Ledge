@@ -69,6 +69,15 @@ const css = (paper, ink, red) => `
 .qa.panel .song .small { font-size: 11px; }
 .qa.panel button.player { padding: 0 6px; min-height: 22px; border-radius: 8px; font-size: 11px; color: rgba(${ink},.7); }
 .qa.panel button.player:hover, .qa.panel button.player:focus { background: rgba(${ink},.08); color: rgb(${ink}); }
+.qa.panel button.cover { padding: 0; border-radius: 10px; border: none; background: none; box-shadow: none; }
+.qa.panel button.cover:hover, .qa.panel button.cover:focus { background: rgba(${ink},.1); }
+.qa.panel .lyrics { margin: 4px 0 6px; }
+.qa.panel .lyrics button.back { margin: 2px; padding: 0; min-width: 32px; min-height: 32px; border-radius: 10px; background: rgba(${ink},.1); }
+.qa.panel .lyrics .note { color: rgba(${ink},.6); }
+.qa.panel button.lyric, .qa.panel .lyric-plain { padding: 5px 12px; border-radius: 10px; border: none; background: none; box-shadow: none; }
+.qa.panel button.lyric label { font-size: 17px; font-weight: 700; color: rgb(${ink}); }
+.qa.panel .lyric-plain { font-size: 15px; font-weight: 500; color: rgba(${ink},.85); padding: 3px 12px; }
+.qa.panel button.lyric:hover { background: rgba(${ink},.06); }
 .qa.panel .progress { padding: 10px 6px 2px; }
 .qa.panel .progress .time { font-size: 11px; color: rgba(${ink},.65); font-feature-settings: "tnum"; }
 .qa.panel scale.seek { padding: 6px 0; }

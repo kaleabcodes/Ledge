@@ -3,7 +3,7 @@ import Gtk from 'gi://Gtk?version=3.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
-import {draw, edgeMargin, hubSpot, inputRect, windowSize} from './draw.js';
+import {currentTheme, draw, edgeMargin, hubSpot, inputRect, liveItemAt, windowSize} from './draw.js';
 import {SIZES, loadConfig, loadState, saveState, watch} from './config.js';
 
 const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
@@ -178,7 +178,11 @@ export class EdgeTab {
             centerX: x + w / 2, centerY: y + h / 2};
     }
 
+    // Light means dark text: on a light colour theme too.
     get light() {
+        const colors = currentTheme();
+        if (colors)
+            return colors.ink < 0.5;
         const {theme} = this.config;
         return theme === 'system'
             ? this._desktop.get_string('color-scheme') !== 'prefer-dark'
@@ -199,8 +203,8 @@ export class EdgeTab {
         this._setHidden(false);
         this._scheduleHide();
         this._updateInput();
-        this.win.queue_draw();
         this.onReload?.();
+        this.win.queue_draw();
     }
 
     destroy() {
@@ -233,7 +237,7 @@ export class EdgeTab {
 
     pressAt(x, y, rx, ry) {
         this._stop('move');
-        this.press = {on: this._hit(x, y), rx, ry, dx: rx - this.x, dy: ry - this.y};
+        this.press = {on: this._hit(x, y), x, y, rx, ry, dx: rx - this.x, dy: ry - this.y};
     }
 
     motionTo(x, y, rx, ry) {
@@ -272,7 +276,9 @@ export class EdgeTab {
             this.dragging = false;
             this._drop(rx, ry);
         } else if (p.on && this._hit(x, y)) {
-            this.onOpen();
+            // A click on a live item opens that item, if it has its own view.
+            const i = this.hidden ? -1 : liveItemAt(this, p.x / this.k, p.y / this.k);
+            this.onOpen(this.live?.[i] ?? null);
         }
         if (!this.inside)
             this._scheduleHide();

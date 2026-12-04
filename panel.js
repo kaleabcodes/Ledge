@@ -14,10 +14,11 @@ import {CARDS} from './cards.js';
 import {MAX_PINS} from './config.js';
 import {drawCover, drawPanel, PANEL_SHOULDER} from './draw.js';
 import {clock} from './media.js';
+import {lineAt, lyricsFor} from './lyrics.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
 
-const WIDTH = 470, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
+const WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
 const spring = t => 1 + 1.9 * (t - 1) ** 3 + 0.9 * (t - 1) ** 2;
 const easeOut = t => 1 - (1 - t) ** 3;
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
@@ -34,19 +35,22 @@ let lastView = null; // type of the tab that was open
 export class Panel {
     // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the
     // closed island. items: the live items that island shows. media: what is playing (media.js).
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, history, clipboardOn, run, onSettings, onClosed}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, media, history, clipboardOn, run, onSettings, onClosed});
+    // only: 'media' opens the music controller by itself, without tabs or quick actions.
+    // lyrics: clicking the cover shows the song's lyrics.
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, only = null, lyrics = false, history, clipboardOn, run, onSettings, onClosed}) {
+        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
-        this.tabs = [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
-            ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
-        this.view = this.tabs.find(t => t.id === lastView) ?? this.tabs[0] ?? null;
+        this.tabs = only ? [{id: 'media', name: 'Music', icon: 'music'}]
+            : [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
+                ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
+        this.view = only ? this.tabs[0] : this.tabs.find(t => t.id === lastView) ?? this.tabs[0] ?? null;
         this.query = '';
         this.rows = new Map(); // what search looks through
         this.t = 0;
         this.depth = this.target = 200;
         applyCss(light);
 
-        const onTop = side === 'top', width = Math.min(WIDTH, area.width - 2 * PANEL_SHOULDER - 16);
+        const onTop = side === 'top', width = Math.min(only ? MUSIC_WIDTH : WIDTH, area.width - 2 * PANEL_SHOULDER - 16);
         // On top the window hangs from the edge, on the sides it is as tall as the work area.
         const full = width + (onTop ? 2 * (PANEL_SHOULDER + SHADOW) : SIDE_SHADOW), height = onTop ? HEIGHT : area.height;
         const left = onTop ? PANEL_SHOULDER + SHADOW : side === 'left' ? 0 : SIDE_SHADOW;
@@ -70,12 +74,13 @@ export class Panel {
         this.content = addClass(vbox(), 'qa', 'panel');
         this.content.set({valign: Gtk.Align.START, margin_start: left + MARGIN,
             margin_end: full - left - width + MARGIN, margin_top: this._above, opacity: 0});
-        this.content.add(this._bar());
+        if (!only)
+            this.content.add(this._bar());
         this.area = addClass(vbox(), 'area');
         this.content.add(this.area);
         this.clipError = label('', 'note', {no_show_all: true, wrap: true});
         this.content.add(this.clipError);
-        const quick = actions.filter(a => !isCard(a));
+        const quick = only ? [] : actions.filter(a => !isCard(a));
         if (quick.length)
             this.content.add(this._quick(quick));
         // The island follows the height of what it shows.
@@ -234,6 +239,8 @@ export class Panel {
             return true;
         }
         const char = Gdk.keyval_to_unicode(key), at = this.win.get_focus();
+        if (this.only)
+            return false; // no search in the music controller
         if (at instanceof Gtk.Entry || at instanceof Gtk.TextView || char <= 32 || char === 127 ||
             mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK))
             return false;
@@ -306,8 +313,9 @@ export class Panel {
             return;
         this._clear();
         this.view = view;
-        lastView = view?.id ?? null;
-        for (const t of this.tabs)
+        if (!this.only)
+            lastView = view?.id ?? null;
+        for (const t of this.tabs.filter(t => t.button))
             t.button.get_style_context()[t === view ? 'add_class' : 'remove_class']('on');
         if (!view)
             this._say('Switch on features in Settings.');
@@ -321,12 +329,16 @@ export class Panel {
             this._card(view.action, startTab, target);
         this.area.show_all();
         if (!(this.win.get_focus() instanceof Gtk.TextView))
-            (view?.button ?? this.closer).grab_focus();
+            (view?.button ?? this.closer ?? this.focusTargets.get('play'))?.grab_focus();
     }
 
     // New clipboard items or AI figures.
     refresh() {
         if (!this.win || this.closing || this.editing || this.tool || this.confirmClear || this.seeking)
+            return;
+        // The lyrics keep going by themselves: only a new song or player redraws them.
+        if (this.lyricsOn && this.view?.id === 'media' && this._lyricsShown && this.media?.current === this._lyricsShown &&
+            this._lyricsKey === `${this._lyricsShown.meta.artist}\n${this._lyricsShown.meta.title}`)
             return;
         this.stale = Boolean(this.menu); // an open menu belongs to a row: wait for it
         if (this.stale)
@@ -433,8 +445,22 @@ export class Panel {
     // --- music: cover, song, a bar to jump with, and the player's buttons ---
     _music() {
         const m = this.media, p = m?.current;
+        if (!p && this.only) {
+            this.close(); // the music controller goes when the music does
+            return;
+        }
         if (!p) {
             this._say('Nothing is playing. Start music in Spotify, a browser or another player.');
+            return;
+        }
+        if (this.lyrics && this.lyricsOn) {
+            // The lyrics take the whole view; the arrow goes back to the song.
+            const follow = this._lyricsView(p);
+            this._musicTick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+                follow(m.position(p));
+                return GLib.SOURCE_CONTINUE;
+            });
+            m.syncPosition(p);
             return;
         }
         const head = addClass(new Gtk.Box({spacing: 14}), 'song');
@@ -451,7 +477,20 @@ export class Panel {
             cr.$dispose();
             return false;
         });
-        head.add(art);
+        if (this.lyrics) {
+            const cover = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER,
+                tooltip_text: this.lyricsOn ? 'Hide the lyrics' : 'Show the lyrics'}), 'cover');
+            cover.add(art);
+            cover.connect('clicked', () => {
+                this.lyricsOn = !this.lyricsOn;
+                this._show(this.view);
+                this.focusTargets.get('cover')?.grab_focus();
+            });
+            this.focusTargets.set('cover', cover);
+            head.add(cover);
+        } else {
+            head.add(art);
+        }
         const words = vbox(2);
         words.valign = Gtk.Align.CENTER;
         words.add(addClass(label(p.meta.title, null, {max_width_chars: 22}), 'title'));
@@ -568,6 +607,122 @@ export class Panel {
             return GLib.SOURCE_CONTINUE;
         });
         m.syncPosition(p);
+    }
+
+    // The lyrics by themselves, centred. Timed ones follow the song: the line being sung is
+    // bright and the others fade with distance; a click on a line jumps there. Returns what to
+    // call with the position as the song goes on.
+    _lyricsView(p) {
+        const key = `${p.meta.artist}\n${p.meta.title}`, m = this.media;
+        this._lyricsShown = p;
+        this._lyricsKey = key;
+        const scroll = new Gtk.ScrolledWindow({hscrollbar_policy: Gtk.PolicyType.NEVER, vscrollbar_policy: Gtk.PolicyType.EXTERNAL,
+            min_content_height: 230, max_content_height: 230});
+        const lines = addClass(vbox(0), 'lines');
+        scroll.add(lines);
+        const stage = addClass(new Gtk.Overlay(), 'lyrics');
+        stage.add(scroll);
+        const back = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Back to the song',
+            halign: Gtk.Align.START, valign: Gtk.Align.START}), 'tool-icon', 'back');
+        back.add(iconWidget('chevron-left', 17));
+        back.connect('clicked', () => {
+            this.lyricsOn = false;
+            this._show(this.view);
+            this.focusTargets.get('cover')?.grab_focus();
+        });
+        stage.add_overlay(back);
+        this.focusTargets.set('back', back);
+        this.area.add(stage);
+        let rows = [], now = -2, answer = this._lyrics?.key === key ? this._lyrics.answer : undefined;
+        const centred = (text, cls) => label(text, cls, {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, xalign: 0.5,
+            justify: Gtk.Justification.CENTER, max_width_chars: 26});
+        const note = text => {
+            lines.get_children().forEach(c => c.destroy());
+            const l = centred(text, 'note');
+            l.set({vexpand: true, valign: Gtk.Align.CENTER, height_request: 220});
+            lines.add(l);
+            lines.show_all();
+        };
+        // Each new line glides to the middle while the lines fade to their new brightness.
+        let glide = 0;
+        const brightness = (k, i) => [1, 0.6, 0.4, 0.25][Math.abs(k - i)] ?? 0.15;
+        const follow = (pos, jump = false) => {
+            if (!answer?.synced || !rows.length)
+                return;
+            const i = lineAt(answer.lines, pos + 250000); // a moment early reads better
+            if (i === now)
+                return;
+            now = i;
+            rows.forEach((r, k) => r.get_style_context()[k === i ? 'add_class' : 'remove_class']('now'));
+            const row = rows[Math.max(0, i)], adj = scroll.get_vadjustment();
+            const target = () => {
+                const a = row.get_allocation();
+                return Math.max(0, Math.min(adj.get_upper() - adj.get_page_size(), a.y + a.height / 2 - adj.get_page_size() / 2));
+            };
+            if (glide)
+                scroll.remove_tick_callback(glide);
+            glide = 0;
+            const fromY = adj.get_value(), fromO = rows.map(r => r.opacity);
+            if (jump || !Gtk.Settings.get_default().gtk_enable_animations) {
+                rows.forEach((r, k) => { r.opacity = brightness(k, i); });
+                GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { adj.set_value(target()); return GLib.SOURCE_REMOVE; });
+                return;
+            }
+            let start = 0;
+            glide = scroll.add_tick_callback((_w, clock) => {
+                const t = clock.get_frame_time();
+                start ||= t;
+                const p = Math.min(1, (t - start) / 1000 / 560), e = 1 - (1 - p) ** 3;
+                adj.set_value(fromY + (target() - fromY) * e);
+                rows.forEach((r, k) => { r.opacity = fromO[k] + (brightness(k, i) - fromO[k]) * e; });
+                if (p < 1)
+                    return GLib.SOURCE_CONTINUE;
+                glide = 0;
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        const fill = () => {
+            if (answer === undefined)
+                return note('Finding the lyrics…');
+            if (!answer)
+                return note('No lyrics found for this song.');
+            if (answer.instrumental || !answer.lines.length)
+                return note('This song has no words.');
+            lines.get_children().forEach(c => c.destroy());
+            // Room above the first line and below the last, so each can reach the middle.
+            const pad = () => lines.add(new Gtk.Box({height_request: answer.synced ? 100 : 40}));
+            pad();
+            rows = answer.lines.map(l => {
+                if (!answer.synced) {
+                    const plain = centred(l.text || ' ', 'lyric-plain');
+                    lines.add(plain);
+                    return plain;
+                }
+                const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: `Jump to ${clock(l.time)}`}), 'lyric');
+                b.add(centred(l.text || '♪'));
+                b.connect('clicked', () => m.seek(l.time, p));
+                lines.add(b);
+                return b;
+            });
+            pad();
+            if (!answer.synced)
+                rows = [];
+            lines.show_all();
+            now = -2;
+            rows.forEach(r => { r.opacity = 0.15; });
+            follow(m.position(p), true);
+        };
+        fill();
+        if (answer === undefined) {
+            lyricsFor(p.meta).then(a => {
+                this._lyrics = {key, answer: a};
+                if (this.win && stage.get_parent() && this.media.current === p) {
+                    answer = a;
+                    fill();
+                }
+            });
+        }
+        return follow;
     }
 
     _use(action) {
