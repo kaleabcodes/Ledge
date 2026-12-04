@@ -132,7 +132,7 @@ app.connect('command-line', (_a, cmd) => {
                 cmd.printerr_literal(`--open requires a card name. Choose from ${Object.keys(CARDS).join(', ')}.\n`);
                 return 2;
             }
-        } else if (!['--quit', '--toggle', '--settings'].includes(args[i])) {
+        } else if (!['--quit', '--toggle', '--settings', '--try-warning'].includes(args[i])) {
             cmd.printerr_literal(`Unknown argument: ${args[i]}\n`);
             return 2;
         }
