@@ -73,15 +73,11 @@ function updateLive() {
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
 }
-// A new song: the island shows it, with its cover once that has loaded (or after a moment).
+// A new song: the island shows it for a moment.
 function announceSong(p) {
     if (!musicOn() || !tab.config.songMessage || tab.covered)
         return;
-    const say = () => tab.announce({icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
-    if (media.cover(p) || !p.meta.art)
-        say();
-    else
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => { say(); return GLib.SOURCE_REMOVE; });
+    tab.announce({icon: 'music', title: p.meta.title, text: p.meta.artist || p.identity});
 }
 let refreshNumber = 0, usageState = 'loading';
 async function pollUsage() {

@@ -11,7 +11,7 @@ export const CONFIG_DIR = GLib.getenv('QUICK_ACCESS_CONFIG_DIR') ??
 // value: label for the extra field, or null when the type needs none.
 // card: built-in info card; always in the list, switched on or off.
 export const TYPES = {
-    ai: {label: 'Limits of Claude, Codex, Antigravity and more', value: null, card: true, name: 'AI usage', icon: 'sparkles'},
+    ai: {label: 'Limits of Claude, Codex, Antigravity and more', value: null, card: true, name: 'AI usage', icon: 'ai-brain'},
     projects: {label: 'Open projects quickly', value: 'Folder', card: true, name: 'Projects', icon: 'folder'},
     ports: {label: 'What is using each port', value: null, card: true, name: 'Ports', icon: 'plug'},
     docker: {label: 'Containers: start, stop, logs', value: null, card: true, name: 'Docker', icon: 'container'},
@@ -68,7 +68,8 @@ function cleanAction(a) {
         type: a.type,
         value: String(a.value ?? ''),
         enabled: a.enabled !== false,
-        icon: ICONS.includes(a.icon) ? a.icon : 'zap',
+        // AI usage used to show sparkles.
+        icon: a.type === 'ai' && a.icon === 'sparkles' ? 'ai-brain' : ICONS.includes(a.icon) ? a.icon : 'zap',
     };
 }
 

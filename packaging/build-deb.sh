@@ -10,7 +10,7 @@ chmod 755 "$ROOT"
 install -Dm644 -t "$ROOT/usr/share/quick-access" ./*.js
 install -Dm644 -t "$ROOT/usr/share/icons/hicolor/scalable/apps" "packaging/$ID.svg"
 install -Dm755 -t "$ROOT/usr/share/quick-access" claude-statusline.sh
-install -Dm644 LICENSE-lucide "$ROOT/usr/share/doc/quick-access/LICENSE-lucide"
+install -Dm644 LICENSE-hugeicons "$ROOT/usr/share/doc/quick-access/LICENSE-hugeicons"
 install -d "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/DEBIAN" dist
 printf '#!/bin/sh\nexec gjs -m /usr/share/quick-access/main.js "$@"\n' > "$ROOT/usr/bin/quick-access"
 chmod 755 "$ROOT/usr/bin/quick-access"

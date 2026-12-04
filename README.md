@@ -79,4 +79,4 @@ packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VER
 
 ## Credits
 
-Icons from [Lucide](https://lucide.dev) (ISC, see `LICENSE-lucide`). Logos of the AI tools belong to their owners and only label their usage; the Antigravity, Cursor, Copilot and OpenCode ones are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
+Icons from [Hugeicons](https://hugeicons.com) (MIT, see `LICENSE-hugeicons`). Logos of the AI tools belong to their owners and only label their usage; the Antigravity, Cursor, Copilot and OpenCode ones are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
