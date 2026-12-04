@@ -72,7 +72,7 @@ dbus-run-session -- xvfb-run -a sh tests/cli.sh
 QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
 QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
-packaging/build-deb.sh   # writes dist/quick-access_0.1.0_all.deb
+packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VERSION for each release so apt installs it
 ```
 
 ## Credits

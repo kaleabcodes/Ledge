@@ -221,13 +221,13 @@ export function draw(cr, s) {
             liveRow(cr, s.live, x, cy, theme, idle);
         } else if (s.live) {
             s.live.forEach((item, i) => {
-                const one = s.live.length === 1, rr = one ? 17 : 14;
-                const y = one ? CY - 14 : CY - 9 + (i - (s.live.length - 1) / 2) * STEP; // the figure hangs below
-                liveIcon(cr, item, x, y, rr, one ? 18 : 14, one ? 22 : 18, theme, idle);
+                // One or many, each looks the same; the figure hangs below the ring.
+                const y = CY - 9 + (i - (s.live.length - 1) / 2) * STEP;
+                liveIcon(cr, item, x, y, 14, 14, 18, theme, idle);
                 const str = fit(cr, item.text, 12, true, SIDE_SHAPES.closed[0] - 6);
                 const e = text(cr, str, 12, true);
                 grey(cr, theme.ink, idle);
-                cr.moveTo(x - e.xAdvance / 2, y + (one ? 40 : 28));
+                cr.moveTo(x - e.xAdvance / 2, y + 28);
                 cr.showText(str);
             });
         } else {

@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
-VERSION=${1:-0.1.0}
+VERSION=${1:-$(cat VERSION)}
 ID=dev.kaleabcodes.QuickAccess
 ROOT=$(mktemp -d); trap 'rm -rf "$ROOT"' EXIT
 chmod 755 "$ROOT"
