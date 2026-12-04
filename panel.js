@@ -20,8 +20,6 @@ import {notify, openUri} from './actions.js';
 const WIDTH = 470, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
 const spring = t => 1 + 1.9 * (t - 1) ** 3 + 0.9 * (t - 1) ** 2;
 const easeOut = t => 1 - (1 - t) ** 3;
-const FILTERS = [['all', null, 'All'], ['text', 'type', 'Text'], ['link', 'link', 'Links'],
-    ['image', 'image', 'Images'], ['files', 'files', 'Files'], ['color', 'palette', 'Colors']];
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
 
 function ago(time) {
@@ -42,7 +40,6 @@ export class Panel {
         this.tabs = [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
             ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
         this.view = this.tabs.find(t => t.id === lastView) ?? this.tabs[0] ?? null;
-        this.filter = 'all';
         this.query = '';
         this.rows = new Map(); // what search looks through
         this.t = 0;
@@ -728,49 +725,29 @@ export class Panel {
 
     // Pinned items first, then the newest.
     _clips() {
-        const all = this.history.items, of = id => all.filter(i => id === 'all' || i.type === id);
-        if (!of(this.filter).length)
-            this.filter = 'all';
-        const items = of(this.filter).toSorted((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
+        const items = this.history.items.toSorted((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
         if (!items.length) {
             this._say('Nothing here yet. Copy something and it shows up here.');
             return;
         }
-        const chips = addClass(new Gtk.Box({spacing: 4}), 'chips');
-        for (const [id, icon, name] of FILTERS.filter(f => of(f[0]).length)) {
-            const b = new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: name}), box = new Gtk.Box({spacing: 5});
-            if (icon)
-                box.add(iconWidget(icon, 15, 18));
-            if (!icon || id === this.filter)
-                box.add(label(name));
-            box.add(addClass(label(`${of(id).length}`), 'number'));
-            b.add(box);
-            if (id === this.filter)
-                addClass(b, 'on');
-            b.connect('clicked', () => { this.filter = id; this._show(this.view); });
-            chips.add(b);
-        }
-        this.area.add(chips);
-        const clear = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.CENTER, tooltip_text: 'Clear all unpinned…',
-            sensitive: all.some(i => !i.pinned)}), 'tool-icon');
-        clear.add(iconWidget('trash', 16));
-        clear.connect('clicked', () => {
-            this._clear();
-            const ids = new Set(this.history.items.filter(i => !i.pinned).map(i => i.id));
-            this.confirmClear = true;
-            this._say(`Clear ${ids.size} unpinned ${ids.size === 1 ? 'item' : 'items'} across all clipboard categories?`);
-            const buttons = addClass(new Gtk.Box({spacing: 8, halign: Gtk.Align.END}), 'empty-actions');
-            const cancel = new Gtk.Button({label: 'Cancel'}), confirm = new Gtk.Button({label: 'Clear all unpinned'});
-            cancel.connect('clicked', () => this._show(this.view));
-            confirm.connect('clicked', () => { this.history.clear(ids); this._show(this.view); });
-            buttons.add(cancel);
-            buttons.add(confirm);
-            this.area.add(buttons);
-            this.area.show_all();
-            cancel.grab_focus();
-        });
-        chips.pack_end(clear, false, false, 0);
         this._strip(items.slice(0, 60).map(i => this._clipCard(i)));
+    }
+
+    // Asks before clearing every unpinned copy, from a card's menu.
+    _confirmClear() {
+        this._clear();
+        const ids = new Set(this.history.items.filter(i => !i.pinned).map(i => i.id));
+        this.confirmClear = true;
+        this._say(`Clear ${ids.size} unpinned ${ids.size === 1 ? 'item' : 'items'} from the clipboard?`);
+        const buttons = addClass(new Gtk.Box({spacing: 8, halign: Gtk.Align.END}), 'empty-actions');
+        const cancel = new Gtk.Button({label: 'Cancel'}), confirm = new Gtk.Button({label: 'Clear all unpinned'});
+        cancel.connect('clicked', () => this._show(this.view));
+        confirm.connect('clicked', () => { this.history.clear(ids); this._show(this.view); });
+        buttons.add(cancel);
+        buttons.add(confirm);
+        this.area.add(buttons);
+        this.area.show_all();
+        cancel.grab_focus();
     }
 
     // Cards in one row that scrolls sideways; the mouse wheel scrolls it too.
@@ -1007,6 +984,8 @@ export class Panel {
         add(item.pinned ? 'Unpin' : 'Pin', () => this._saveClip(() => this.history.setPinned(item, !item.pinned)));
         gap();
         add('Delete', () => this._saveClip(() => this.history.remove(item)));
+        if (this.history.items.some(i => !i.pinned))
+            add('Clear all unpinned…', () => this._confirmClear());
         menu.connect('deactivate', () => {
             // After the chosen item has run and the focus is back.
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {

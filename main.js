@@ -56,7 +56,7 @@ function checkLimits() {
         logError(e, 'Limit warnings');
     }
 }
-// The song, when Music is on and pinned to the island: a music icon in a ring that fills as it plays.
+// The song, when Music is on and pinned to the island: its cover (or a music icon) in a ring that fills as it plays.
 let media = null;
 const musicOn = () => tab.visible.some(a => a.type === 'media');
 function musicLive() {
@@ -64,7 +64,7 @@ function musicLive() {
     if (!p || !musicOn() || !tab.pins?.includes('media'))
         return null;
     const pos = media.position(p);
-    return {icon: 'music', text: p.status === 'Playing' ? clock(pos) : 'Paused',
+    return {icon: 'music', cover: media.cover(p), text: p.status === 'Playing' ? clock(pos) : 'Paused',
         ...p.meta.length ? {progress: pos / p.meta.length} : {}};
 }
 function updateLive() {
@@ -73,11 +73,19 @@ function updateLive() {
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
 }
-// A new song: the island shows it for a moment.
+// A new song: the island shows it with its cover, once the cover has loaded (or after a moment).
 function announceSong(p) {
     if (!musicOn() || !tab.config.songMessage || tab.covered)
         return;
-    tab.announce({icon: 'music', title: p.meta.title, text: p.meta.artist || p.identity});
+    const track = p.announced;
+    const say = () => {
+        if (p.announced === track)
+            tab.announce({icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
+    };
+    if (media.cover(p) || !p.meta.art)
+        say();
+    else
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => { say(); return GLib.SOURCE_REMOVE; });
 }
 let refreshNumber = 0, usageState = 'loading';
 async function pollUsage() {
