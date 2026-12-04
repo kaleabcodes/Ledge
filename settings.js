@@ -4,9 +4,9 @@ import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
+import Pango from 'gi://Pango';
 import {APP_ID, EDITORS, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, loadConfig, saveConfig, loadState, saveState} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
-import {drawPanelPreview, hitPreview, previewHeight} from './draw.js';
 import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
@@ -177,7 +177,13 @@ export function buildWindow(app) {
     --headerbar-bg-color: ${paper}; --headerbar-fg-color: rgb(${ink}); --dialog-bg-color: ${paper}; --dialog-fg-color: rgb(${ink});
     --popover-bg-color: ${paper}; --popover-fg-color: rgb(${ink}); --card-bg-color: rgba(${ink},.07); --card-fg-color: rgb(${ink});
     --accent-bg-color: rgb(${ink}); --accent-fg-color: ${paper}; --accent-color: rgb(${ink}); }
-.preview { background: rgba(${ink},.16); border-radius: 18px; }
+.panel-preview { background: rgba(${ink},.055); border: 1px solid rgba(${ink},.12); border-radius: 14px; padding: 8px 12px; }
+.panel-preview button { background: transparent; box-shadow: none; }
+.panel-preview button:hover, .panel-preview button:focus-visible { background: rgba(${ink},.10); }
+.preview-tabs button { padding: 6px; border-radius: 8px; }
+
+.preview-actions button { padding: 3px 9px; border-radius: 7px; }
+.shortcut-key { background: rgba(${ink},.065); border: 1px solid rgba(${ink},.13); border-radius: 6px; padding: 3px 9px; }
 list.boxed-list { border-radius: 18px; box-shadow: none; }
 list.boxed-list > row:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
 list.boxed-list > row:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
@@ -194,41 +200,62 @@ switch:checked > slider { background: ${paper}; }`);
     const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 520, default_height: 720});
     const page = new Adw.PreferencesPage();
 
-    // Live preview of the panel: click an icon to edit it.
-    const preview = new Gtk.DrawingArea({css_classes: ['preview'], overflow: Gtk.Overflow.HIDDEN});
-    const look_ = {hovered: null};
-    const previewActions = () => shown().map(a => ({...a, card: Boolean(TYPES[a.type].card)}));
-    const previewState = () => ({width: preview.get_width(), side: loadState().side, clipboard: config.clipboard,
-        hovered: look_.hovered, light: !style.dark});
-    preview.set_draw_func((_w, cr) => {
-        drawPanelPreview(cr, previewState(), previewActions());
-        cr.$dispose();
+    const shown = () => config.actions.filter(a => a.enabled);
+    const top = new Adw.PreferencesGroup({title: 'Panel preview'});
+    const sidePicker = Gtk.DropDown.new_from_strings(['Left edge', 'Right edge', 'Top edge']);
+    sidePicker.tooltip_text = 'Screen side';
+    sidePicker.selected = SIDES.indexOf(loadState().side);
+    sidePicker.connect('notify::selected', () => {
+        const side = SIDES[sidePicker.selected];
+        if (side && side !== loadState().side)
+            saveState({...loadState(), side});
     });
-    style.connect('notify::dark', () => { restyle(); preview.queue_draw(); });
-    const at = (x, y) => hitPreview(x, y, previewState(), previewActions());
-    const motion = new Gtk.EventControllerMotion();
-    const setHover = h => {
-        if (h === look_.hovered)
-            return;
-        look_.hovered = h;
-        preview.queue_draw();
-    };
-    motion.connect('motion', (_c, x, y) => setHover(at(x, y)));
-    motion.connect('leave', () => setHover(null));
-    preview.add_controller(motion);
-    const press = new Gtk.GestureClick();
-    press.connect('released', (_g, _n, x, y) => {
-        const a = shown()[at(x, y)];
-        if (a)
-            edit(a);
-    });
-    preview.add_controller(press);
-    const top = new Adw.PreferencesGroup();
+    win.connect('notify::is-active', () => { sidePicker.selected = SIDES.indexOf(loadState().side); });
+    top.header_suffix = sidePicker;
+
+    const preview = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, css_classes: ['panel-preview']});
     top.add(preview);
     page.add(top);
+    const shortcutGroup = new Adw.PreferencesGroup();
+    page.add(shortcutGroup);
+    style.connect('notify::dark', restyle);
 
-    // Actions
-    const shown = () => config.actions.filter(a => a.enabled);
+    function refreshPreview() {
+        while (preview.get_first_child())
+            preview.remove(preview.get_first_child());
+        const tabs = shown().filter(a => TYPES[a.type].card);
+        if (config.clipboard)
+            tabs.push({type: 'clipboard', name: 'Clipboard', icon: 'history'});
+        const actions = shown().filter(a => !TYPES[a.type].card);
+        for (const [list, isTab] of [[tabs, true], [actions, false]]) {
+            if (!list.length)
+                continue;
+            if (!isTab && tabs.length)
+                preview.append(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
+            const flow = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, homogeneous: isTab,
+                min_children_per_line: 1, max_children_per_line: 7, column_spacing: 3,
+                halign: isTab ? Gtk.Align.FILL : Gtk.Align.START,
+                css_classes: [isTab ? 'preview-tabs' : 'preview-actions']});
+            for (const a of list) {
+                const content = new Gtk.Box({orientation: isTab ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL,
+                    spacing: isTab ? 3 : 7, halign: Gtk.Align.CENTER});
+                content.append(iconWidget(a.icon, isTab ? 20 : 16));
+                content.append(new Gtk.Label({label: a.name, ellipsize: Pango.EllipsizeMode.END, max_width_chars: 16}));
+                const button = new Gtk.Button({child: content, tooltip_text: a.name, css_classes: ['flat']});
+                button.connect('clicked', () => {
+                    if (a.type === 'clipboard')
+                        clipboardRow.grab_focus();
+                    else
+                        edit(a);
+                });
+                flow.append(button);
+            }
+            preview.append(flow);
+        }
+        if (!tabs.length && !actions.length)
+            preview.append(new Gtk.Label({label: 'Enable a feature or action to preview your panel.', wrap: true}));
+    }
+
     const onTab = new Adw.PreferencesGroup({title: 'Feature tabs'});
     const quick = new Adw.PreferencesGroup({title: 'Quick actions'});
     const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
@@ -286,9 +313,7 @@ switch:checked > slider { background: ${paper}; }`);
             ...inGroup(quick, enabled.filter(a => !TYPES[a.type].card)), ...inGroup(more, off)];
         rows.forEach(([g, r]) => g.add(r));
         more.visible = off.length > 0;
-        look_.hovered = null;
-        preview.set_content_height(previewHeight(loadState().side));
-        preview.queue_draw();
+        refreshPreview();
     };
     refresh();
     page.add(onTab);
@@ -309,33 +334,29 @@ switch:checked > slider { background: ${paper}; }`);
         look.add(row);
         return row;
     };
-    const sideRow = combo('Screen side', ['Left', 'Right', 'Top'], SIDES.indexOf(loadState().side), i => {
-        if (SIDES[i] !== loadState().side)
-            saveState({...loadState(), side: SIDES[i]});
-        refresh();
-    });
-    // The island may have been dragged to another edge meanwhile.
-    win.connect('notify::is-active', () => { sideRow.selected = SIDES.indexOf(loadState().side); });
     const sizes = Object.keys(SIZES);
     combo('Size', ['Small', 'Medium', 'Large'], sizes.indexOf(config.size),
         i => { config.size = sizes[i]; save(); refresh(); });
     combo('Theme', ['Follow system', 'Dark', 'White'], THEMES.indexOf(config.theme),
-        i => { config.theme = THEMES[i]; save(); applyTheme(); preview.queue_draw(); });
+        i => { config.theme = THEMES[i]; save(); applyTheme(); });
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
-    toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
-        v => { config.clipboard = v; save(); preview.queue_draw(); });
+    const clipboardRow = toggle('Clipboard history', 'Kept in memory; only pinned items are saved', config.clipboard,
+        v => { config.clipboard = v; save(); refreshPreview(); });
     toggle('Start at login', '', getAutostart(), setAutostart);
-    const shortcut = new Adw.ActionRow({title: 'Set keyboard shortcut', activatable: true});
+    const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
+    shortcut.add_prefix(new Gtk.Image({icon_name: 'input-keyboard-symbolic'}));
+    const binding = new Gtk.Label({valign: Gtk.Align.CENTER, css_classes: ['shortcut-key']});
+    shortcut.add_suffix(binding);
     const showShortcut = () => {
         const [ok, key, mods] = Gtk.accelerator_parse(getShortcut());
-        shortcut.subtitle = ok && key ? Gtk.accelerator_get_label(key, mods) : 'Not set';
+        binding.label = ok && key ? Gtk.accelerator_get_label(key, mods) : 'Set shortcut';
     };
     shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
     shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
     showShortcut();
-    top.add(shortcut);
+    shortcutGroup.add(shortcut);
     const editors = EDITORS.filter(cmd => cmd === config.editor || GLib.find_program_in_path(cmd));
     combo('Project editor', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {
         config.editor = editors[i - 1] ?? '';

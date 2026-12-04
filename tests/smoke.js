@@ -27,7 +27,7 @@ const note = {icon: 'activity', title: 'Server down', text: 'https://a-very-long
 for (const side of ['left', 'right', 'top']) {
     for (const [name, s] of Object.entries({closed: {}, one: {live: [{icon: 'timer', text: '18 min', progress: 0.3}]},
         live: {live: [claude, codex], light: true}, four: {live: [claude, codex, {...claude, icon: 'antigravity', text: '100%'}, {...codex, icon: 'cursor', text: '100%'}]},
-        message: {message: 1, note}, drag: {dragging: true}, hide: {hide: 1}})) {
+        message: {message: 1, note}, drag: {dragging: true, live: [claude, codex]}, hide: {hide: 1}})) {
         const surf = new Cairo.ImageSurface(Cairo.Format.ARGB32, ...windowSize(side));
         const cr = new Cairo.Context(surf);
         draw(cr, {side, ...s});

@@ -1,6 +1,5 @@
 // Pure layout + Cairo drawing. One island on the screen edge that changes shape: closed,
-// stretched into a short message, or grown into the panel. No GTK here: the tab (GTK3),
-// the settings preview (GTK4) and the tests all use it.
+// stretched into a short message, or grown into the panel.
 import {paintIcon} from './icons.js';
 
 const SHOULDER = 26; // the curve where the island meets the screen edge
@@ -12,9 +11,13 @@ const TOP_SHAPES = {closed: [40, 160, 20, 20], hidden: [PEEK, 110, 6, 10], messa
 const shapesFor = side => side === 'top' ? TOP_SHAPES : SIDE_SHAPES;
 const MOST = 4, STEP = 54; // live items, and how far apart they are on the sides
 // The closed island has room for two live items and grows for more.
+// On the sides each item is a ring with its figure below (46 high), with PAD above and below.
+const PAD = 24;
 function closedShape(side, items = 0) {
     const [depth, length, ...rest] = shapesFor(side).closed;
-    return [depth, length + Math.max(0, items - 2) * (side === 'top' ? 84 : STEP), ...rest];
+    if (side === 'top')
+        return [depth, length + Math.max(0, items - 2) * 84, ...rest];
+    return [depth, items > 1 ? Math.max(length, (items - 1) * STEP + 46 + 2 * PAD) : length, ...rest];
 }
 const SHADOW = 14;
 export const W = 264; // room for a message
@@ -71,15 +74,6 @@ function surface(cr, theme, alpha, path) {
     grey(cr, theme.line, 0.1 * alpha);
     cr.setLineWidth(1);
     cr.stroke();
-}
-
-function roundRect(cr, x, y, w, h, r) {
-    cr.newSubPath();
-    cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
-    cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
-    cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
-    cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
-    cr.closePath();
 }
 
 // The island, attached to the right edge; g makes it bigger all round.
@@ -182,69 +176,6 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
     cr.restore();
 }
 
-// Small picture of the panel for the settings window: info cards are tabs, quick actions
-// are in the bottom row. On the sides it hangs a bit lower, so its curves show.
-const PREVIEW_W = 330, PREVIEW_H = 122;
-const previewTop = side => side === 'top' ? 0 : 16;
-export const previewHeight = side => PREVIEW_H + (side === 'top' ? 28 : 2 * previewTop(side));
-function previewSpots({width, side, clipboard}, actions) {
-    const left = (side === 'left' ? 0 : side === 'right' ? width - PREVIEW_W : (width - PREVIEW_W) / 2) + 14, inner = PREVIEW_W - 28;
-    const tabs = [...actions.filter(a => a.card), ...clipboard ? [{name: 'Clipboard', icon: 'history'}] : []];
-    const quick = actions.filter(a => !a.card);
-    const tabW = Math.min(48, (inner - 44) / Math.max(1, tabs.length)), quickW = Math.min(90, inner / Math.max(1, quick.length));
-    const tab = i => ({x: left + i * tabW, y: 21, w: tabW, h: 36}), low = i => ({x: left + i * quickW, y: PREVIEW_H - 32, w: quickW, h: 24});
-    return {left, inner, tabs, tab, quick, low, items: actions.map(a => a.card ? tab(tabs.indexOf(a)) : low(quick.indexOf(a)))};
-}
-export function hitPreview(x, y, s, actions) {
-    y -= previewTop(s.side);
-    const i = previewSpots(s, actions).items.findIndex(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
-    return i < 0 ? null : i;
-}
-export function drawPanelPreview(cr, s, actions) {
-    const {width, side, light, hovered} = s;
-    const theme = light ? LIGHT : DARK, ink = [theme.ink, theme.ink, theme.ink];
-    const {left, inner, tabs, tab, quick, low, items} = previewSpots(s, actions);
-    const [depth, length] = side === 'top' ? [PREVIEW_H, PREVIEW_W] : [PREVIEW_W, PREVIEW_H];
-    drawPanel(cr, {side, centre: side === 'top' ? width / 2 : previewTop(side) + PREVIEW_H / 2, edge: width, depth, length, t: 1, scale: 1, light});
-    cr.translate(0, previewTop(side));
-    const bar = (x, y, w, h, alpha) => {
-        roundRect(cr, x, y, w, h, h / 2);
-        grey(cr, theme.ink, alpha);
-        cr.fill();
-    };
-    const over = items[hovered];
-    if (over) {
-        roundRect(cr, over.x, over.y, over.w, over.h, 8);
-        grey(cr, theme.ink, 0.1);
-        cr.fill();
-    }
-    tabs.forEach((a, i) => {
-        const t = tab(i), name = fit(cr, a.name, 9, false, t.w - 4), wide = text(cr, name, 9, false).xAdvance;
-        paintIcon(cr, a.icon, t.x + t.w / 2, t.y + 11, 14, ink, i ? 0.62 : 1);
-        text(cr, name, 9, false);
-        grey(cr, theme.ink, i ? 0.62 : 1);
-        cr.moveTo(t.x + (t.w - wide) / 2, t.y + 30);
-        cr.showText(name);
-    });
-    if (tabs.length)
-        bar(tab(0).x + 8, 57, tab(0).w - 16, 2, 1);
-    ['settings', 'x'].forEach((icon, i) => paintIcon(cr, icon, left + inner - 31 + i * 21, 18, 13, ink, 0.62));
-    for (const [caption, y] of [['Feature tabs', 15], ['Quick actions', PREVIEW_H - 36]]) {
-        text(cr, caption, 11, true);
-        grey(cr, theme.ink, 0.85);
-        cr.moveTo(left, y);
-        cr.showText(caption);
-    }
-    quick.forEach((a, i) => {
-        const q = low(i), name = fit(cr, a.name, 10, false, q.w - 26);
-        paintIcon(cr, a.icon, q.x + 11, q.y + 12, 12, ink, 1);
-        text(cr, name, 10, false);
-        grey(cr, theme.ink, 1);
-        cr.moveTo(q.x + 21, q.y + 15.5);
-        cr.showText(name);
-    });
-}
-
 // s: {side, hide, near, dragging, light, live, message, note}
 // live: up to four {icon, text, progress}, shown while closed. note: {icon, title, text}, with
 // message 0..1 = how far the island has stretched to show it.
@@ -260,7 +191,18 @@ export function draw(cr, s) {
     if (s.dragging) {
         const hub = hubSpot(s.side);
         surface(cr, theme, 1, g => circle(cr, ...hub, 27 + g));
-        paintIcon(cr, s.live?.[0].icon ?? 'zap', ...hub, 23, ink);
+        // The filled bolt from the Quick Access launcher icon, centered on the drag handle.
+        cr.save();
+        cr.translate(...hub);
+        cr.scale(0.37, 0.37);
+        cr.translate(-64, -64);
+        cr.moveTo(70, 24);
+        for (const [x, y] of [[36, 70], [60, 70], [56, 104], [92, 58], [68, 58]])
+            cr.lineTo(x, y);
+        cr.closePath();
+        grey(cr, theme.ink, 1);
+        cr.fill();
+        cr.restore();
         return;
     }
 
@@ -280,7 +222,7 @@ export function draw(cr, s) {
         } else if (s.live) {
             s.live.forEach((item, i) => {
                 const one = s.live.length === 1, rr = one ? 17 : 14;
-                const y = one ? CY - 14 : CY - 12 + (i - (s.live.length - 1) / 2) * STEP;
+                const y = one ? CY - 14 : CY - 9 + (i - (s.live.length - 1) / 2) * STEP; // the figure hangs below
                 liveIcon(cr, item, x, y, rr, one ? 18 : 14, one ? 22 : 18, theme, idle);
                 const str = fit(cr, item.text, 12, true, SIDE_SHAPES.closed[0] - 6);
                 const e = text(cr, str, 12, true);
