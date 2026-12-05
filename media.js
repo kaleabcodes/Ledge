@@ -8,7 +8,7 @@ import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 const PREFIX = 'org.mpris.MediaPlayer2.';
 const PATH = '/org/mpris/MediaPlayer2';
 const PLAYER = 'org.mpris.MediaPlayer2.Player';
-const COVERS = GLib.build_filenamev([GLib.get_user_cache_dir(), 'quick-access', 'covers']);
+const COVERS = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ledge', 'covers']);
 const KEEP = 60; // covers kept in the cache
 const RECENT = 60e6; // a paused player still counts as current for a minute (microseconds)
 

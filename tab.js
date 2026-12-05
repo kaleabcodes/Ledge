@@ -29,7 +29,7 @@ export class EdgeTab {
         this._ticks = {};
 
         // POPUP = override-redirect: we choose the position, it never takes focus.
-        this.win = new Gtk.Window({type: Gtk.WindowType.POPUP, app_paintable: true, title: 'Quick Access'});
+        this.win = new Gtk.Window({type: Gtk.WindowType.POPUP, app_paintable: true, title: 'Ledge'});
         this.win.set_visual(this.win.get_screen().get_rgba_visual());
         this._resize();
         this.win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |

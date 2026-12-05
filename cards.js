@@ -143,7 +143,7 @@ function antigravity() {
     if (!program)
         return null;
     if (Date.now() - agy.time > 15 * 60000 && !agy.busy) {
-        const dir = `${GLib.get_user_cache_dir()}/quick-access/agy`;
+        const dir = `${GLib.get_user_cache_dir()}/ledge/agy`;
         GLib.mkdir_with_parents(dir, 0o700); // an empty folder, so no project gets involved
         agy.busy = exec([program, '-p', '/usage', '--output-format', 'json', '--log-file', `${dir}.log`],
             {cwd: dir, env: {AGY_CLI_DISABLE_AUTO_UPDATE: 'true'}, timeout: 45}).then(out => {
@@ -244,7 +244,7 @@ async function readUsage(on) {
     }
     return out;
 }
-const limitsPath = GLib.build_filenamev([GLib.get_user_data_dir(), 'quick-access', 'claude-limits.json']);
+const limitsPath = GLib.build_filenamev([GLib.get_user_data_dir(), 'ledge', 'claude-limits.json']);
 
 // Plan limits as [{title, used, resets, saved}] (percent, unix seconds).
 // Claude's come from claude-statusline.sh, Codex's from its logs.

@@ -1,13 +1,13 @@
-// QUICK_ACCESS_CONFIG_DIR=<empty dir> gjs -m tests/clipboard.js (never touches the real clipboard)
+// LEDGE_CONFIG_DIR=<empty dir> gjs -m tests/clipboard.js (never touches the real clipboard)
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import System from 'system';
 import {ClipboardHistory, classify, searchText, titleOf} from '../clipboard.js';
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); if (!ok) failed++; };
-const dir = GLib.getenv('QUICK_ACCESS_CONFIG_DIR');
+const dir = GLib.getenv('LEDGE_CONFIG_DIR');
 if (!dir)
-    throw new Error('Set QUICK_ACCESS_CONFIG_DIR');
+    throw new Error('Set LEDGE_CONFIG_DIR');
 check('kinds', ['https://a.b/c', '#ff8800', 'rgb(1, 2, 3)', 'see https://a.b', '#hello'].map(classify).join() === 'link,color,color,text,text');
 const h = new ClipboardHistory({enabled: () => true});
 h.add({type: 'text', text: 'one'});

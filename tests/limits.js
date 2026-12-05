@@ -26,11 +26,11 @@ setClaudeLimits(true);
 let now = JSON.parse(read(file));
 check('switch on', getClaudeLimits() && now.theme === 'dark' && now.statusLine.padding === 1);
 check('keeps permissions', new TextDecoder().decode(GLib.spawn_command_line_sync(`stat -c %a ${GLib.shell_quote(file)}`)[1]).trim() === '600');
-check('backup made', JSON.stringify(JSON.parse(read(`${file}.before-quick-access`))) === JSON.stringify(original));
+check('backup made', JSON.stringify(JSON.parse(read(`${file}.before-ledge`))) === JSON.stringify(original));
 const [, out] = GLib.spawn_sync(null, ['sh', '-c', `echo '{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":9}}}' | ${now.statusLine.command}`],
     null, GLib.SpawnFlags.SEARCH_PATH, null);
 check('old command still runs', new TextDecoder().decode(out).startsWith('old /'));
-check('limits saved', JSON.parse(read(`${GLib.get_user_data_dir()}/quick-access/claude-limits.json`)).five_hour.used_percentage === 5);
+check('limits saved', JSON.parse(read(`${GLib.get_user_data_dir()}/ledge/claude-limits.json`)).five_hour.used_percentage === 5);
 setClaudeLimits(true); // again: must not save our own script as the previous one
 setClaudeLimits(false);
 check('switch off restores exactly', JSON.stringify(JSON.parse(read(file))) === JSON.stringify(original) && !getClaudeLimits());

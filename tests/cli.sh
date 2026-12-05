@@ -8,7 +8,7 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
-export QUICK_ACCESS_CONFIG_DIR="$tmp" XDG_DATA_HOME="$tmp/data"
+export LEDGE_CONFIG_DIR="$tmp" XDG_DATA_HOME="$tmp/data"
 cat > "$tmp/config.json" <<JSON
 {"aiOff":["claude","codex","antigravity","cursor","opencode","copilot"],"actions":[{"type":"ai"},{"type":"command","value":"touch '$tmp/ran'","enabled":false}]}
 JSON
@@ -17,7 +17,7 @@ export real_gjs
 cat > "$tmp/gjs" <<'WORKER'
 #!/bin/sh
 case "${2-}" in
-    */usage.js) echo scan >> "$QUICK_ACCESS_CONFIG_DIR/scans" ;;
+    */usage.js) echo scan >> "$LEDGE_CONFIG_DIR/scans" ;;
 esac
 exec "$real_gjs" "$@"
 WORKER
@@ -34,7 +34,7 @@ invalid --open
 invalid --unknown
 "$main" &
 app_pid=$!
-gdbus wait --session --timeout 10 dev.kaleabcodes.QuickAccess
+gdbus wait --session --timeout 10 dev.kaleabcodes.Ledge
 invalid --open command
 test ! -e "$tmp/ran"
 "$main" --open note

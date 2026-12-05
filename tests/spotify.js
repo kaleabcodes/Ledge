@@ -1,4 +1,4 @@
-// Spotify song addresses, offline: QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js
+// Spotify song addresses, offline: LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js
 import System from 'system';
 import {connected, uriOf} from '../spotify.js';
 

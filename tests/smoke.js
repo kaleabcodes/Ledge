@@ -1,4 +1,4 @@
-// QUICK_ACCESS_CONFIG_DIR=<empty dir> gjs -m tests/smoke.js <output-dir>
+// LEDGE_CONFIG_DIR=<empty dir> gjs -m tests/smoke.js <output-dir>
 // Drives the real island window by calling its pointer handlers; also renders PNGs.
 import Gdk from 'gi://Gdk?version=3.0';
 import GLib from 'gi://GLib';
@@ -9,8 +9,8 @@ const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('../tab.js');
 const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../draw.js');
 const {loadConfig, saveConfig, loadState, saveState} = await import('../config.js');
-if (!GLib.getenv('QUICK_ACCESS_CONFIG_DIR'))
-    throw new Error('Set QUICK_ACCESS_CONFIG_DIR so your real settings stay untouched');
+if (!GLib.getenv('LEDGE_CONFIG_DIR'))
+    throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
 Gtk.init(null);
 const out = ARGV[0];
 const loop = new GLib.MainLoop(null, false);

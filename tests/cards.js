@@ -1,4 +1,4 @@
-// QUICK_ACCESS_CONFIG_DIR=<empty dir> gjs -m tests/cards.js
+// LEDGE_CONFIG_DIR=<empty dir> gjs -m tests/cards.js
 // Pass --live to also load the installed integrations.
 import GLib from 'gi://GLib';
 import System from 'system';
@@ -31,7 +31,7 @@ stopTimer();
 check('timer stops', timerLive() === null);
 
 // Plan limits: current, already reset, and not saved yet.
-const fixtureDir = GLib.dir_make_tmp('quick-access-cards-XXXXXX');
+const fixtureDir = GLib.dir_make_tmp('ledge-cards-XXXXXX');
 const file = `${fixtureDir}/limits.json`;
 GLib.file_set_contents(file, JSON.stringify({saved: 900, five_hour: {used_percentage: 42.4, resets_at: 950}, seven_day: {used_percentage: 61, resets_at: 5000}}));
 const l = planLimits({codex: {limit: {used: 67, resets: 5000, time: 800000}}}, 1000, file);

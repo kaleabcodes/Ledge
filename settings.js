@@ -212,7 +212,7 @@ flowbox.columns > flowboxchild { padding: 0; }
     restyle();
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
-    const win = new Adw.ApplicationWindow({application: app, title: 'Quick Access', default_width: 1040, default_height: 720,
+    const win = new Adw.ApplicationWindow({application: app, title: 'Ledge', default_width: 1040, default_height: 720,
         width_request: 360, height_request: 400});
 
     const shown = () => config.actions.filter(a => a.enabled);
@@ -401,7 +401,7 @@ flowbox.columns > flowboxchild { padding: 0; }
     into = clipGroup;
     const clipboardRow = toggle('Clipboard history', 'The last 50 copies; secrets marked by password managers are skipped', config.clipboard,
         v => { config.clipboard = v; save(); refreshPreview(); });
-    toggle('Keep after restart', 'Saved unencrypted in ~/.config/quick-access, readable only by you. Off: only pinned items are kept',
+    toggle('Keep after restart', 'Saved unencrypted in ~/.config/ledge, readable only by you. Off: only pinned items are kept',
         config.clipboardKeep, v => { config.clipboardKeep = v; save(); });
     into = look;
     toggle('Start at login', '', getAutostart(), setAutostart);
@@ -615,7 +615,7 @@ flowbox.columns > flowboxchild { padding: 0; }
     const quit = new Gtk.Button({css_classes: ['flat', 'quit'], tooltip_text: 'Close the island and its panel'});
     const quitLine = new Gtk.Box({spacing: 12});
     quitLine.append(iconWidget('x', 18));
-    quitLine.append(new Gtk.Label({label: 'Quit Quick Access', xalign: 0}));
+    quitLine.append(new Gtk.Label({label: 'Quit Ledge', xalign: 0}));
     quit.child = quitLine;
     quit.connect('clicked', () => {
         Gio.Subprocess.new(GLib.shell_parse_argv(`${COMMAND} --quit`)[1], Gio.SubprocessFlags.NONE);
@@ -624,8 +624,8 @@ flowbox.columns > flowboxchild { padding: 0; }
     foot.append(quit);
     side.append(foot);
     const sideView = new Adw.ToolbarView({content: side});
-    sideView.add_top_bar(new Adw.HeaderBar({show_title: true, title_widget: new Adw.WindowTitle({title: 'Quick Access'})}));
-    split.sidebar = new Adw.NavigationPage({title: 'Quick Access', child: sideView});
+    sideView.add_top_bar(new Adw.HeaderBar({show_title: true, title_widget: new Adw.WindowTitle({title: 'Ledge'})}));
+    split.sidebar = new Adw.NavigationPage({title: 'Ledge', child: sideView});
     const contentView = new Adw.ToolbarView({content: stack});
     contentView.add_top_bar(new Adw.HeaderBar());
     contentPage.child = contentView;
@@ -639,19 +639,19 @@ flowbox.columns > flowboxchild { padding: 0; }
 }
 
 const app = new Adw.Application({application_id: `${APP_ID}.Settings`,
-    flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (GLib.getenv('QUICK_ACCESS_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : 0)});
+    flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (GLib.getenv('LEDGE_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : 0)});
 app.connect('activate', () => {
     const win = app.active_window ?? buildWindow(app).win;
-    const [w, h] = (GLib.getenv('QUICK_ACCESS_SHOT_SIZE') ?? '').split('x').map(Number);
+    const [w, h] = (GLib.getenv('LEDGE_SHOT_SIZE') ?? '').split('x').map(Number);
     if (w && h)
         win.set_default_size(w, h); // test hook
     win.present();
     // Test hook: render the window to a PNG and exit.
-    const shot = GLib.getenv('QUICK_ACCESS_SHOT');
+    const shot = GLib.getenv('LEDGE_SHOT');
     if (shot) {
-        if (GLib.getenv('QUICK_ACCESS_SHOT_PAGE'))
-            win.showSection(GLib.getenv('QUICK_ACCESS_SHOT_PAGE'));
-        if (GLib.getenv('QUICK_ACCESS_SHOT_EDIT'))
+        if (GLib.getenv('LEDGE_SHOT_PAGE'))
+            win.showSection(GLib.getenv('LEDGE_SHOT_PAGE'));
+        if (GLib.getenv('LEDGE_SHOT_EDIT'))
             editAction(win, config.actions[1], () => {});
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
             const p = new Gtk.WidgetPaintable({widget: win});
@@ -683,4 +683,4 @@ app.connect('command-line', (_app, cmd) => {
     }
     return 0;
 });
-app.run(['quick-access-settings', ...ARGV]);
+app.run(['ledge-settings', ...ARGV]);

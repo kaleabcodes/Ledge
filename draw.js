@@ -280,16 +280,25 @@ export function draw(cr, s) {
     if (s.dragging) {
         const hub = hubSpot(s.side);
         surface(cr, theme, 1, g => circle(cr, ...hub, 27 + g));
-        // The filled bolt from the Quick Access launcher icon, centered on the drag handle.
+        // The Ledge mark from the launcher icon: an island out of an edge, with its live dot.
         cr.save();
         cr.translate(...hub);
-        cr.scale(0.37, 0.37);
-        cr.translate(-64, -64);
-        cr.moveTo(70, 24);
-        for (const [x, y] of [[36, 70], [60, 70], [56, 104], [92, 58], [68, 58]])
-            cr.lineTo(x, y);
+        cr.scale(0.6, 0.6);
+        cr.translate(-97, -64);
+        cr.moveTo(120, 36);
+        cr.arc(112, 36, 8, 0, Math.PI / 2);
+        cr.lineTo(94, 44);
+        cr.arcNegative(94, 64, 20, -Math.PI / 2, Math.PI / 2);
+        cr.lineTo(112, 84);
+        cr.arc(112, 92, 8, -Math.PI / 2, 0);
         cr.closePath();
         grey(cr, theme.ink, 1);
+        cr.fill();
+        cr.arc(97, 64, 7.5, 0, 2 * Math.PI);
+        if (theme.fill)
+            cr.setSourceRGBA(...theme.fill[0], 1);
+        else
+            grey(cr, theme.surface, 1);
         cr.fill();
         cr.restore();
         return;

@@ -11,7 +11,7 @@ export const island = {announce() {}};
 export function notify(title, body = '', icon = 'zap') {
     island.announce({icon, title, text: body});
     if (has('notify-send'))
-        Gio.Subprocess.new(['notify-send', '-a', 'Quick Access', '--', title, body], Gio.SubprocessFlags.NONE);
+        Gio.Subprocess.new(['notify-send', '-a', 'Ledge', '--', title, body], Gio.SubprocessFlags.NONE);
     else
         printerr(`${title}: ${body}`);
 }

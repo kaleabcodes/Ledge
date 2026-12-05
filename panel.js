@@ -58,7 +58,7 @@ export class Panel {
         // left, width: the island in the window. from: the closed island's place along the edge.
         this.box = {left, width, full, height, from: onTop ? full / 2 : centerY - area.y};
         this.top = 0; // of the island in the window
-        const win = this.win = new Gtk.Window({title: 'Quick Access panel', decorated: false, resizable: false, app_paintable: true,
+        const win = this.win = new Gtk.Window({title: 'Ledge panel', decorated: false, resizable: false, app_paintable: true,
             skip_taskbar_hint: true, skip_pager_hint: true, type_hint: Gdk.WindowTypeHint.UTILITY});
         win.set_visual(win.get_screen().get_rgba_visual());
         addClass(win, 'qa-window');

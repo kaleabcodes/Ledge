@@ -1,6 +1,6 @@
 // Like songs in Spotify from the music controller. You connect once in Settings with your own
 // Spotify app (developer.spotify.com) and sign in in your browser; the app keeps only the token
-// Spotify gives it, in ~/.config/quick-access/data/spotify.json (readable only by you), and
+// Spotify gives it, in ~/.config/ledge/data/spotify.json (readable only by you), and
 // sends it only to Spotify. Disconnect deletes it.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -142,7 +142,7 @@ export function connect(id, openUri) {
                     .map(kv => kv.split('=').map(decodeURIComponent)));
                 const ok = path.startsWith('/callback') && q.state === state && q.code;
                 const page = ok ? 'Spotify is connected. You can close this tab.' : 'Spotify was not connected. Try again from Settings.';
-                const html = `<!doctype html><meta charset="utf-8"><title>Quick Access</title><body style="font:16px sans-serif;padding:40px">${page}</body>`;
+                const html = `<!doctype html><meta charset="utf-8"><title>Ledge</title><body style="font:16px sans-serif;padding:40px">${page}</body>`;
                 conn.get_output_stream().write_all(new TextEncoder().encode(
                     `HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n${html}`), null);
                 conn.close(null);

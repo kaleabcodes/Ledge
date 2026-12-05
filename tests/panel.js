@@ -1,4 +1,4 @@
-// Run with an empty QUICK_ACCESS_CONFIG_DIR on a virtual X display.
+// Run with an empty LEDGE_CONFIG_DIR on a virtual X display.
 import Gtk from 'gi://Gtk?version=3.0';
 import GLib from 'gi://GLib';
 import {Panel} from '../panel.js';
@@ -6,8 +6,8 @@ import {CARDS} from '../cards.js';
 import {ClipboardHistory} from '../clipboard.js';
 import {loadConfig} from '../config.js';
 
-if (!GLib.getenv('QUICK_ACCESS_CONFIG_DIR'))
-    throw new Error('Set QUICK_ACCESS_CONFIG_DIR to an empty directory');
+if (!GLib.getenv('LEDGE_CONFIG_DIR'))
+    throw new Error('Set LEDGE_CONFIG_DIR to an empty directory');
 Gtk.init(null);
 const check = (ok, message) => { if (!ok) throw new Error(message); print('ok', message); };
 const wait = () => new Promise(resolve => GLib.timeout_add(0, 40, () => { resolve(); return false; }));

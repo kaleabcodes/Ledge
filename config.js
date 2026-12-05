@@ -4,10 +4,25 @@ import GLib from 'gi://GLib';
 import {ICONS} from './icons.js';
 import {cleanColors} from './colors.js';
 
-export const APP_ID = 'dev.kaleabcodes.QuickAccess';
+export const APP_ID = 'dev.kaleabcodes.Ledge';
+
+// Ledge used to be called Quick Access: move its folders once, so settings, the clipboard
+// and saved limits carry over. Not in tests, which set their own folder.
+if (!GLib.getenv('LEDGE_CONFIG_DIR')) {
+    for (const base of [GLib.get_user_config_dir(), GLib.get_user_data_dir(), GLib.get_user_cache_dir()]) {
+        const from = GLib.build_filenamev([base, 'quick-access']), to = GLib.build_filenamev([base, 'ledge']);
+        if (GLib.file_test(from, GLib.FileTest.IS_DIR) && !GLib.file_test(to, GLib.FileTest.EXISTS)) {
+            try {
+                Gio.File.new_for_path(from).move(Gio.File.new_for_path(to), Gio.FileCopyFlags.NONE, null, null);
+            } catch (e) {
+                logError(e, `Moving ${from}`);
+            }
+        }
+    }
+}
 export const MAX_ACTIONS = 6; // shown on the tab at once
-export const CONFIG_DIR = GLib.getenv('QUICK_ACCESS_CONFIG_DIR') ??
-    GLib.build_filenamev([GLib.get_user_config_dir(), 'quick-access']);
+export const CONFIG_DIR = GLib.getenv('LEDGE_CONFIG_DIR') ??
+    GLib.build_filenamev([GLib.get_user_config_dir(), 'ledge']);
 
 // value: label for the extra field, or null when the type needs none.
 // card: built-in info card; always in the list, switched on or off.

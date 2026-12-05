@@ -1,6 +1,18 @@
-# Quick Access
+# Ledge
+
+Your dev status, on the edge of the screen.
 
 A small island on the left, right or top edge of the screen for Ubuntu (GNOME, Wayland). Click it and it grows into a panel with your info cards and quick actions. It is a normal desktop app, not a GNOME extension.
+
+## Install
+
+Download `ledge_all.deb` from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest) and open it with App Center, or:
+
+```bash
+sudo apt install ./ledge_*.deb
+```
+
+Installing Ledge replaces Quick Access, its old name; settings, clipboard history, the shortcut and start at login carry over.
 
 ## Run
 
@@ -18,7 +30,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 ## Features
 
 - Colors: soft greys by default, or a preset (solid or gradient), your own colour or gradient, or **Follow the music** to take the colours from the playing song's cover. Text and icons switch to dark or light to stay readable
-- Like songs in Spotify: connect your own Spotify app once in Settings → Music; a heart in the music controller saves the song to Liked songs. The token is kept in `~/.config/quick-access/data/spotify.json`, readable only by you, and sent only to Spotify
+- Like songs in Spotify: connect your own Spotify app once in Settings → Music; a heart in the music controller saves the song to Liked songs. The token is kept in `~/.config/ledge/data/spotify.json`, readable only by you, and sent only to Spotify
 - Music: what is playing in Spotify, a browser or any MPRIS player, with cover, a bar to jump and the player's buttons. Pin it to keep the song on the island; click it there to open the music controller by itself. Click the cover to show the lyrics full size (from lrclib.net, timed when available, following the song). Each new song shows there for a moment
 - Cards: AI usage (Claude, Codex, Antigravity, Cursor, Copilot, OpenCode), projects, ports, Docker, Git, GitHub, servers, focus timer, note, system
 - Your own actions: open an app, folder or link, or run a command
@@ -29,7 +41,7 @@ Needs `gjs`, GTK 3, GTK 4, libadwaita 1.6+, librsvg and XWayland.
 
 On every edge the island opens into the same compact panel: a named tab per feature plus Clipboard, one view at a time, and your quick actions in the bottom row. Click an AI tool for its limits and the last 7 days, or its pin to keep it on the closed island (up to 4). Until you choose, the island shows the two nearest to a limit. Just type to search features, projects, ports and copies. Use ↑ and ↓ to select a search result and Enter to open it. In the clipboard, each copy is a card with a big preview (the picture, colour, first lines or site) in a row you scroll sideways; click a card to copy it, or use its ⋯ menu for notes, pin, open and delete. **Clear all unpinned…** in that menu shows how many items it will remove first.
 
-History records only while "Clipboard history" is on in Settings (50 items, 10 of them images). With **Keep after restart** on (the default), it is saved unencrypted in `~/.config/quick-access/data`, readable only by you, so updates and restarts keep it; switch it off to keep only pinned items there. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
+History records only while "Clipboard history" is on in Settings (50 items, 10 of them images). With **Keep after restart** on (the default), it is saved unencrypted in `~/.config/ledge/data`, readable only by you, so updates and restarts keep it; switch it off to keep only pinned items there. Copies that a password manager marks as secret are skipped; unmarked passwords are not.
 
 ## How it works
 
@@ -61,27 +73,31 @@ Cursor is the only one that needs a login token. When it is on, the app reads th
 
 ### Claude plan limits
 
-Claude Code gives its limit percentages only to its status line command. Turn on **Settings > AI limits > Show Claude percentage** to add `claude-statusline.sh` there. It needs `jq`. The status line you already had keeps running, `settings.json` is backed up to `settings.json.before-quick-access`, and turning the switch off puts your old status line back.
+Claude Code gives its limit percentages only to its status line command. Turn on **Settings > AI limits > Show Claude percentage** to add `claude-statusline.sh` there. It needs `jq`. The status line you already had keeps running, `settings.json` is backed up to `settings.json.before-ledge`, and turning the switch off puts your old status line back.
 
 ## Test and package
 
 ```bash
 mkdir -p /tmp/qa/config
-QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config gjs -m tests/smoke.js /tmp/qa
+LEDGE_CONFIG_DIR=/tmp/qa/config gjs -m tests/smoke.js /tmp/qa
 gjs -m tests/cards.js
-QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) xvfb-run -a gjs -m tests/panel.js
+LEDGE_CONFIG_DIR=$(mktemp -d) xvfb-run -a gjs -m tests/panel.js
 dbus-run-session -- xvfb-run -a sh tests/cli.sh
 # Optional checks against installed tools and signed-in services
-QUICK_ACCESS_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
-QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
+LEDGE_CONFIG_DIR=/tmp/qa/config2 gjs -m tests/cards.js --live
+LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m tests/clipboard.js
 tests/limits.sh
 tests/media.sh           # music, against a pretend player
 gjs -m tests/lyrics.js   # lyrics, offline
 gjs -m tests/colors.js   # island colours
-QUICK_ACCESS_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js   # Spotify song addresses
-packaging/build-deb.sh   # writes dist/quick-access_<VERSION>_all.deb; raise VERSION for each release so apt installs it
+LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js   # Spotify song addresses
+packaging/build-deb.sh   # writes dist/ledge_<VERSION>_all.deb; raise VERSION for each release so apt installs it
 ```
 
 ## Credits
 
 Icons from [Hugeicons](https://hugeicons.com) (MIT, see `LICENSE-hugeicons`). Logos of the AI tools belong to their owners and only label their usage; the Antigravity, Cursor, Copilot and OpenCode ones are from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
+
+## License
+
+MIT, see `LICENSE`. Icons from Hugeicons (MIT, see `LICENSE-hugeicons`).

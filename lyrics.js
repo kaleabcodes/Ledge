@@ -3,7 +3,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'quick-access', 'lyrics']);
+const DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ledge', 'lyrics']);
 const KEEP = 200;
 
 // "[01:02.50] words" lines into [{time (µs), text}], sorted. Lines without a time are dropped.
@@ -61,7 +61,7 @@ function cacheFile(meta) {
 
 function get(url) {
     return new Promise(resolve => {
-        const proc = Gio.Subprocess.new(['curl', '-q', '-sS', '-f', '-L', '-m', '15', '--proto', '=https', '-A', 'QuickAccess',
+        const proc = Gio.Subprocess.new(['curl', '-q', '-sS', '-f', '-L', '-m', '15', '--proto', '=https', '-A', 'Ledge',
             '--', url], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
         proc.communicate_utf8_async(null, null, (_p, res) => {
             try {

@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import {APP_ID} from './config.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
-export const COMMAND = here.startsWith('/usr/') ? 'quick-access' : `gjs -m "${here}/main.js"`;
+export const COMMAND = here.startsWith('/usr/') ? 'ledge' : `gjs -m "${here}/main.js"`;
 
 const autostart = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart', `${APP_ID}.desktop`]);
 export const getAutostart = () => GLib.file_test(autostart, GLib.FileTest.EXISTS);
@@ -12,7 +12,7 @@ export function setAutostart(on) {
     if (on) {
         GLib.mkdir_with_parents(GLib.path_get_dirname(autostart), 0o700);
         GLib.file_set_contents(autostart,
-            `[Desktop Entry]\nType=Application\nName=Quick Access\nExec=${COMMAND}\nX-GNOME-Autostart-enabled=true\n`);
+            `[Desktop Entry]\nType=Application\nName=Ledge\nExec=${COMMAND}\nX-GNOME-Autostart-enabled=true\n`);
     } else if (getAutostart()) {
         GLib.unlink(autostart);
     }
@@ -20,7 +20,7 @@ export function setAutostart(on) {
 
 // GNOME keeps custom shortcuts in a shared list: only touch our own entry.
 const KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
-const PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/quick-access/';
+const PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ledge/';
 const entry = () => new Gio.Settings({schema_id: `${KEYS}.custom-keybinding`, path: PATH});
 export function getShortcut() {
     const list = new Gio.Settings({schema_id: KEYS}).get_strv('custom-keybindings');
@@ -31,7 +31,7 @@ export function setShortcut(binding) {
     const others = keys.get_strv('custom-keybindings').filter(p => p !== PATH);
     const e = entry();
     if (binding) {
-        e.set_string('name', 'Quick Access');
+        e.set_string('name', 'Ledge');
         e.set_string('command', `${COMMAND} --toggle`);
         e.set_string('binding', binding);
         keys.set_strv('custom-keybindings', [...others, PATH]);
@@ -45,14 +45,14 @@ export function setShortcut(binding) {
 
 // Claude Code gives its plan limits only to its status line command. This puts our
 // script there; the script then runs whatever command was set before.
-const dataDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'quick-access']);
+const dataDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'ledge']);
 const script = GLib.build_filenamev([dataDir, 'claude-statusline.sh']);
 const previous = GLib.build_filenamev([dataDir, 'previous-statusline.sh']);
 const claudeDir = GLib.getenv('CLAUDE_CONFIG_DIR') ?? GLib.build_filenamev([GLib.get_home_dir(), '.claude']);
 const claudeFile = GLib.build_filenamev([claudeDir, 'settings.json']);
 const isFile = p => GLib.file_test(p, GLib.FileTest.EXISTS);
 const readText = p => new TextDecoder().decode(GLib.file_get_contents(p)[1]);
-const isOurs = settings => settings.statusLine?.command?.includes('/quick-access/claude-statusline.sh') ?? false;
+const isOurs = settings => settings.statusLine?.command?.includes('/ledge/claude-statusline.sh') ?? false;
 
 function readClaude() {
     if (!isFile(claudeFile))
@@ -83,8 +83,8 @@ export function setClaudeLimits(on) {
                 GLib.file_set_contents(previous, old);
             else if (isFile(previous))
                 GLib.unlink(previous);
-            if (isFile(claudeFile) && !isFile(`${claudeFile}.before-quick-access`)) {
-                Gio.File.new_for_path(claudeFile).copy(Gio.File.new_for_path(`${claudeFile}.before-quick-access`),
+            if (isFile(claudeFile) && !isFile(`${claudeFile}.before-ledge`)) {
+                Gio.File.new_for_path(claudeFile).copy(Gio.File.new_for_path(`${claudeFile}.before-ledge`),
                     Gio.FileCopyFlags.NONE, null, null);
             }
         }
@@ -103,4 +103,30 @@ export function setClaudeLimits(on) {
     // Keeps the file's permissions, and follows a symlink.
     Gio.File.new_for_path(claudeFile).replace_contents(new TextEncoder().encode(`${JSON.stringify(settings, null, 2)}\n`),
         null, false, Gio.FileCreateFlags.NONE, null);
+}
+
+// Ledge used to be called Quick Access: point its login entry, shortcut and Claude status line
+// at the new name. The folders were already moved in config.js.
+export function moveFromQuickAccess() {
+    const oldStart = GLib.build_filenamev([GLib.get_user_config_dir(), 'autostart', 'dev.kaleabcodes.QuickAccess.desktop']);
+    if (isFile(oldStart)) {
+        GLib.unlink(oldStart);
+        setAutostart(true);
+    }
+    const OLD = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/quick-access/';
+    const keys = new Gio.Settings({schema_id: KEYS});
+    if (keys.get_strv('custom-keybindings').includes(OLD)) {
+        const old = new Gio.Settings({schema_id: `${KEYS}.custom-keybinding`, path: OLD});
+        const binding = old.get_string('binding');
+        keys.set_strv('custom-keybindings', keys.get_strv('custom-keybindings').filter(p => p !== OLD));
+        for (const k of ['name', 'command', 'binding'])
+            old.reset(k);
+        setShortcut(binding);
+    }
+    const settings = readClaude();
+    if (settings.statusLine?.command?.includes('/quick-access/claude-statusline.sh') && isFile(script)) {
+        settings.statusLine.command = /^[\w./-]+$/.test(script) ? script : GLib.shell_quote(script);
+        Gio.File.new_for_path(claudeFile).replace_contents(new TextEncoder().encode(`${JSON.stringify(settings, null, 2)}\n`),
+            null, false, Gio.FileCreateFlags.NONE, null);
+    }
 }

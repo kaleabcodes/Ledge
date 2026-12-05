@@ -19,6 +19,7 @@ const {Media, clock, shared} = await import('./media.js');
 const {setTheme} = await import('./draw.js');
 const {chosenTheme, coverTheme} = await import('./colors.js');
 const {APP_ID, loadState, saveState} = await import('./config.js');
+const {moveFromQuickAccess} = await import('./system.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = section => Gio.Subprocess.new(
@@ -189,6 +190,11 @@ app.connect('command-line', (_a, cmd) => {
     }
     if (!tab) {
         app.hold();
+        try {
+            moveFromQuickAccess();
+        } catch (e) {
+            logError(e, 'Moving Quick Access settings');
+        }
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
         history.watch();
         timer.onChange = updateLive;
@@ -243,7 +249,7 @@ app.connect('command-line', (_a, cmd) => {
     return 0;
 });
 // Copies of the last second are saved too, on quit and at logout.
-// Only the running island saves: `quick-access --quit` and other short calls start a second
+// Only the running island saves: `ledge --quit` and other short calls start a second
 // process that never recorded anything.
 app.connect('shutdown', () => {
     if (tab)
