@@ -27,7 +27,7 @@ main="$(dirname "$0")/../src/main.js"
 invalid() {
     status=0
     "$main" "$@" 2>"$tmp/error" || status=$?
-    test "$status" = 2
+    test "$status" = 2 || { cat "$tmp/error" >&2; return 1; }
     test -s "$tmp/error"
 }
 invalid --open
