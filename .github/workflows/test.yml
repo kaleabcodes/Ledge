@@ -15,7 +15,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git gjs \
             gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb xauth dbus dbus-x11 jq python3 \
-            procps psmisc dpkg-dev fonts-cantarell gsettings-desktop-schemas
+            procps psmisc dpkg-dev fonts-cantarell gsettings-desktop-schemas libglib2.0-bin
       - uses: actions/checkout@v4
       - name: Run the tests
         run: tests/run.sh
