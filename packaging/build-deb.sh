@@ -29,7 +29,7 @@ Package: ledge
 Version: $VERSION
 Architecture: all
 Maintainer: kaleabcodes <noreply@kaleabcodes.dev>
-Depends: gjs, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.6), gir1.2-rsvg-2.0, xwayland
+Depends: gjs, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.6), gir1.2-rsvg-2.0, gsettings-desktop-schemas, xwayland
 Recommends: jq, wl-clipboard, libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
 Conflicts: quick-access
 Replaces: quick-access
