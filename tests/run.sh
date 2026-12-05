@@ -13,7 +13,8 @@ VSCREEN=(); command -v xvfb-run >/dev/null && VSCREEN=(xvfb-run -a)
 failed=()
 run() {
     local name=$1; shift
-    if "$@" >"$tmp/out" 2>&1 && ! grep -q '^FAIL' "$tmp/out"; then
+    # A suite that hangs fails after 3 minutes instead of stopping the whole run.
+    if timeout 180 "$@" >"$tmp/out" 2>&1 && ! grep -q '^FAIL' "$tmp/out"; then
         printf 'pass  %s\n' "$name"
     else
         printf 'FAIL  %s\n' "$name"; sed 's/^/      /' "$tmp/out" | grep -vE '^\s+ok ' | tail -20
