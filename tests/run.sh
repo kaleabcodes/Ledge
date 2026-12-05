@@ -24,7 +24,7 @@ run() {
 run smoke     env LEDGE_CONFIG_DIR="$tmp/c1" "${VSCREEN[@]}" gjs -m tests/smoke.js "$tmp/s"
 run cards     env LEDGE_CONFIG_DIR="$tmp/c2" gjs -m tests/cards.js
 run panel     env LEDGE_CONFIG_DIR="$tmp/c3" "${VSCREEN[@]}" gjs -m tests/panel.js
-run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a sh tests/cli.sh; else sh tests/cli.sh; fi'
+run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a sh -x tests/cli.sh; else sh -x tests/cli.sh; fi'
 run clipboard env LEDGE_CONFIG_DIR="$tmp/c5" gjs -m tests/clipboard.js
 run limits    tests/limits.sh
 run media     tests/media.sh
