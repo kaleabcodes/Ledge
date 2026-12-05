@@ -1,0 +1,22 @@
+# Runs the tests on every push and pull request, on the oldest Ubuntu Ledge supports.
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: ubuntu:25.04
+    steps:
+      - name: Install GJS, GTK and a virtual screen
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git gjs \
+            gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb xauth dbus dbus-x11 jq python3 \
+            procps psmisc dpkg-dev fonts-cantarell
+      - uses: actions/checkout@v4
+      - name: Run the tests
+        run: tests/run.sh
+      - name: Build the package
+        run: packaging/build-deb.sh

@@ -280,25 +280,22 @@ export function draw(cr, s) {
     if (s.dragging) {
         const hub = hubSpot(s.side);
         surface(cr, theme, 1, g => circle(cr, ...hub, 27 + g));
-        // The Ledge mark from the launcher icon: an island out of an edge, with its live dot.
+        // The Ledge mark from the launcher icon: a panel sliding out, with one behind it.
         cr.save();
         cr.translate(...hub);
-        cr.scale(0.6, 0.6);
-        cr.translate(-97, -64);
-        cr.moveTo(120, 36);
-        cr.arc(112, 36, 8, 0, Math.PI / 2);
-        cr.lineTo(94, 44);
-        cr.arcNegative(94, 64, 20, -Math.PI / 2, Math.PI / 2);
-        cr.lineTo(112, 84);
-        cr.arc(112, 92, 8, -Math.PI / 2, 0);
-        cr.closePath();
+        const back = theme.fill ? 0.5 : 0.45;
+        roundRect(cr, -6, -13, 21, 26, 6);
+        grey(cr, theme.ink, back);
+        cr.fill();
+        roundRect(cr, -15, -10, 25, 20, 6);
         grey(cr, theme.ink, 1);
         cr.fill();
-        cr.arc(97, 64, 7.5, 0, 2 * Math.PI);
-        if (theme.fill)
-            cr.setSourceRGBA(...theme.fill[0], 1);
-        else
-            grey(cr, theme.surface, 1);
+        const cut = () => theme.fill ? cr.setSourceRGBA(...theme.fill[0], 1) : grey(cr, theme.surface, 1);
+        roundRect(cr, -10.5, -4.6, 12.5, 2.6, 1.3);
+        cut();
+        cr.fill();
+        roundRect(cr, -10.5, 1, 8, 2.6, 1.3);
+        cut();
         cr.fill();
         cr.restore();
         return;

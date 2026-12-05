@@ -6,9 +6,9 @@ import Cairo from 'cairo';
 import System from 'system';
 Gdk.set_allowed_backends('x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
-const {EdgeTab} = await import('../tab.js');
-const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../draw.js');
-const {loadConfig, saveConfig, loadState, saveState} = await import('../config.js');
+const {EdgeTab} = await import('../src/tab.js');
+const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../src/draw.js');
+const {loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
 Gtk.init(null);

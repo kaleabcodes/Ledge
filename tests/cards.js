@@ -2,9 +2,9 @@
 // Pass --live to also load the installed integrations.
 import GLib from 'gi://GLib';
 import System from 'system';
-import {CARDS, ai, aiUsage, aiLive, aiRows, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../cards.js';
-import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../ports.js';
-import {loadConfig} from '../config.js';
+import {CARDS, ai, aiUsage, aiLive, aiRows, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../src/cards.js';
+import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
+import {loadConfig} from '../src/config.js';
 let failed = 0;
 function check(name, ok) {
     print(ok ? 'ok  ' : 'FAIL', name);

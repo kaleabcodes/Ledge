@@ -2,7 +2,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import GLib from 'gi://GLib';
 import System from 'system';
-import {chosenTheme, cleanColors, coverTheme, inkOn, rgb, toHex} from '../colors.js';
+import {chosenTheme, cleanColors, coverTheme, inkOn, rgb, toHex} from '../src/colors.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };

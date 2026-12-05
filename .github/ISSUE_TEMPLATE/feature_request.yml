@@ -1,0 +1,14 @@
+name: Idea
+description: Suggest something Ledge could show or do
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: What you'd like
+      description: What should Ledge show or do, and when would you use it?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How you do it today
+      description: Optional. What you use now instead.

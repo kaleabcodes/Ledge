@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import System from 'system';
-import {Media, clock, readMeta} from '../media.js';
+import {Media, clock, readMeta} from '../src/media.js';
 
 let failed = 0;
 const check = (name, ok, info = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };

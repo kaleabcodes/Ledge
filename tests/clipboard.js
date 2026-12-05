@@ -2,7 +2,7 @@
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import System from 'system';
-import {ClipboardHistory, classify, searchText, titleOf} from '../clipboard.js';
+import {ClipboardHistory, classify, searchText, titleOf} from '../src/clipboard.js';
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); if (!ok) failed++; };
 const dir = GLib.getenv('LEDGE_CONFIG_DIR');

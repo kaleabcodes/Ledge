@@ -1,8 +1,8 @@
 // Run by limits.sh, which points every path at a temporary folder.
 import GLib from 'gi://GLib';
 import System from 'system';
-import {newWarnings} from '../cards.js';
-import {getClaudeLimits, setClaudeLimits} from '../system.js';
+import {newWarnings} from '../src/cards.js';
+import {getClaudeLimits, setClaudeLimits} from '../src/system.js';
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); if (!ok) failed++; };
 const dir = GLib.getenv('CLAUDE_CONFIG_DIR'), file = `${dir}/settings.json`;

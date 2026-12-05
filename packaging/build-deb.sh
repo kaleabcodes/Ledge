@@ -7,9 +7,9 @@ VERSION=${1:-$(cat VERSION)}
 ID=dev.kaleabcodes.Ledge
 ROOT=$(mktemp -d); trap 'rm -rf "$ROOT"' EXIT
 chmod 755 "$ROOT"
-install -Dm644 -t "$ROOT/usr/share/ledge" ./*.js
+install -Dm644 -t "$ROOT/usr/share/ledge" src/*.js
 install -Dm644 -t "$ROOT/usr/share/icons/hicolor/scalable/apps" "packaging/$ID.svg"
-install -Dm755 -t "$ROOT/usr/share/ledge" claude-statusline.sh
+install -Dm755 -t "$ROOT/usr/share/ledge" src/claude-statusline.sh
 install -Dm644 LICENSE "$ROOT/usr/share/doc/ledge/copyright"
 install -Dm644 LICENSE-hugeicons "$ROOT/usr/share/doc/ledge/LICENSE-hugeicons"
 install -d "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/DEBIAN" dist

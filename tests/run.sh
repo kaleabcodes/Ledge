@@ -1,0 +1,33 @@
+#!/bin/bash
+# Runs every offline test inside a throwaway home folder, so your own settings, clipboard
+# history and players are never touched. Usage: tests/run.sh
+set -uo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d "/tmp/ledge tests.XXXXXX") # a space on purpose: paths must be quoted
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" \
+    XDG_CACHE_HOME="$tmp/home/.cache" GSETTINGS_BACKEND=memory
+mkdir -p "$HOME"
+# Tests that open windows get a virtual screen when xvfb-run is installed.
+VSCREEN=(); command -v xvfb-run >/dev/null && VSCREEN=(xvfb-run -a)
+failed=()
+run() {
+    local name=$1; shift
+    if "$@" >"$tmp/out" 2>&1 && ! grep -q '^FAIL' "$tmp/out"; then
+        printf 'pass  %s\n' "$name"
+    else
+        printf 'FAIL  %s\n' "$name"; sed 's/^/      /' "$tmp/out" | grep -vE '^\s+ok ' | tail -20
+        failed+=("$name")
+    fi
+}
+run smoke     env LEDGE_CONFIG_DIR="$tmp/c1" "${VSCREEN[@]}" gjs -m tests/smoke.js "$tmp/s"
+run cards     env LEDGE_CONFIG_DIR="$tmp/c2" gjs -m tests/cards.js
+run panel     env LEDGE_CONFIG_DIR="$tmp/c3" "${VSCREEN[@]}" gjs -m tests/panel.js
+run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a sh tests/cli.sh; else sh tests/cli.sh; fi'
+run clipboard env LEDGE_CONFIG_DIR="$tmp/c5" gjs -m tests/clipboard.js
+run limits    tests/limits.sh
+run media     tests/media.sh
+run lyrics    gjs -m tests/lyrics.js
+run colors    gjs -m tests/colors.js
+run spotify   env LEDGE_CONFIG_DIR="$tmp/c6" gjs -m tests/spotify.js
+[ ${#failed[@]} -eq 0 ] && echo "All tests passed." || { echo "Failed: ${failed[*]}"; exit 1; }

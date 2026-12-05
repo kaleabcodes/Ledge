@@ -1,6 +1,6 @@
 // Spotify song addresses, offline: LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m tests/spotify.js
 import System from 'system';
-import {connected, uriOf} from '../spotify.js';
+import {connected, uriOf} from '../src/spotify.js';
 
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); failed += ok ? 0 : 1; };

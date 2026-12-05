@@ -1,0 +1,32 @@
+name: Bug report
+description: Something in Ledge doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead. Screenshots help.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Ledge version
+      description: Run `apt policy ledge`
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Ubuntu version
+      placeholder: "25.10"
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Island edge
+      options: [Right, Left, Top]
+  - type: textarea
+    attributes:
+      label: Log
+      description: Optional. Quit Ledge, start it with `ledge` in a terminal, repeat the problem, and paste what it prints.
+      render: text

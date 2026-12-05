@@ -1,6 +1,6 @@
 // Lyrics parsing and choosing, offline: gjs -m tests/lyrics.js
 import System from 'system';
-import {latin, lineAt, parseLrc, pick, plainTitle, skeleton} from '../lyrics.js';
+import {latin, lineAt, parseLrc, pick, plainTitle, skeleton} from '../src/lyrics.js';
 
 let failed = 0;
 const check = (name, ok, got = '') => { print(ok ? 'ok' : 'FAIL', name, ok ? '' : got); failed += ok ? 0 : 1; };

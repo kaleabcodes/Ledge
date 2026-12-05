@@ -1,10 +1,10 @@
 // Run with an empty LEDGE_CONFIG_DIR on a virtual X display.
 import Gtk from 'gi://Gtk?version=3.0';
 import GLib from 'gi://GLib';
-import {Panel} from '../panel.js';
-import {CARDS} from '../cards.js';
-import {ClipboardHistory} from '../clipboard.js';
-import {loadConfig} from '../config.js';
+import {Panel} from '../src/panel.js';
+import {CARDS} from '../src/cards.js';
+import {ClipboardHistory} from '../src/clipboard.js';
+import {loadConfig} from '../src/config.js';
 
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR to an empty directory');

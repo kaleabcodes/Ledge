@@ -31,7 +31,8 @@ function ago(time) {
 
 const isCard = a => Object.hasOwn(CARDS, a.type);
 const vbox = (spacing = 0) => new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing});
-let lastView = null; // type of the tab that was open
+// Type of the tab that was open. LEDGE_SHOT_VIEW picks the first one, for screenshots.
+let lastView = GLib.getenv('LEDGE_SHOT_VIEW');
 
 export class Panel {
     // actions: what is switched on. aiRows(): the AI tools in use. pinned(): ids of those on the

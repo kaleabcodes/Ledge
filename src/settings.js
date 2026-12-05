@@ -656,6 +656,8 @@ app.connect('activate', () => {
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
             const p = new Gtk.WidgetPaintable({widget: win});
             const s = Gtk.Snapshot.new();
+            const k = Number(GLib.getenv('LEDGE_SHOT_SCALE')) || 1; // 2 for sharp README images
+            s.scale(k, k);
             p.snapshot(s, win.get_width(), win.get_height());
             win.get_renderer().render_texture(s.to_node(), null).save_to_png(shot);
             app.quit();
