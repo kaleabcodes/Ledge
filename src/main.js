@@ -255,6 +255,8 @@ app.connect('shutdown', () => {
     if (tab)
         history.persist();
 });
-const unix = await import('gi://GLibUnix').then(m => m.default.signal_add).catch(() => GLib.unix_signal_add);
+// The name of this function moved between GLib versions: try each one, newest first.
+const glibUnix = await import('gi://GLibUnix').then(m => m.default).catch(() => ({}));
+const unix = glibUnix.signal_add ?? glibUnix.signal_add_full ?? GLib.unix_signal_add ?? GLib.unix_signal_add_full;
 unix(GLib.PRIORITY_DEFAULT, 15, () => { app.quit(); return GLib.SOURCE_REMOVE; });
 System.exit(await app.runAsync([System.programInvocationName, ...ARGV]));
