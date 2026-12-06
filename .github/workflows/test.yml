@@ -51,7 +51,6 @@ jobs:
           - name: openSUSE
             image: opensuse/tumbleweed
             install: zypper --non-interactive install git make rpm-build tar gzip
-            tests: false
             build: packaging/build-rpm.sh
             installs: zypper --non-interactive --no-gpg-checks install ./dist/ledge-*.noarch.rpm
     steps:
@@ -61,7 +60,7 @@ jobs:
       - name: Trust the checkout # git archive refuses a folder another user owns
         run: git config --global --add safe.directory "$PWD"
       - name: Run the tests
-        if: matrix.tests != false
+        if: matrix.name != 'openSUSE' # (a missing matrix value counts as false here)
         run: tests/run.sh
       - name: Build the package
         run: ${{ matrix.build }}
