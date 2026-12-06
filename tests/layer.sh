@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs tests/layer.js inside a headless Sway, so the layer shell is there without a screen.
+# Runs build/tests/layer.js inside a headless Sway, so the layer shell is there without a screen.
 # Needs sway and gtk-layer-shell. Usage: LEDGE_CONFIG_DIR=<empty dir> tests/layer.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,4 +15,4 @@ for _ in $(seq 50); do
     sleep 0.2
 done
 [ -n "${socket:-}" ] || { echo "FAIL sway did not start"; cat "$XDG_RUNTIME_DIR/sway.log"; exit 1; }
-WAYLAND_DISPLAY=$socket XDG_CURRENT_DESKTOP=sway LEDGE_BACKEND=layer GDK_BACKEND=wayland gjs -m tests/layer.js
+WAYLAND_DISPLAY=$socket XDG_CURRENT_DESKTOP=sway LEDGE_BACKEND=layer GDK_BACKEND=wayland gjs -m build/tests/layer.js

@@ -23,10 +23,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: package-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@v4 # for the source tarball, which holds build/src
+        with:
+          name: build
+          path: build
       - name: Add the source, checksums and release notes
         run: |
+          chmod +x build/src/main.js build/src/claude-statusline.sh
           make dist
           v=$(cat VERSION)
           (cd dist && sha256sum ledge* > SHA256SUMS)

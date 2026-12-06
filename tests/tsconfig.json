@@ -1,0 +1,11 @@
+{
+  // The tests, compiled with the app to build/tests/*.js. Looser than the app: they poke at
+  // internals on purpose.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "strict": false,
+    "rootDir": "..",
+    "outDir": "../build"
+  },
+  "include": ["../src/**/*.ts", "*.ts"]
+}

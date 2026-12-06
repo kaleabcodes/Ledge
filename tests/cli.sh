@@ -23,7 +23,7 @@ exec "$real_gjs" "$@"
 WORKER
 chmod +x "$tmp/gjs"
 export PATH="$tmp:$PATH"
-main="$(dirname "$0")/../src/main.js"
+main="$(dirname "$0")/../build/src/main.js"
 invalid() {
     status=0
     "$main" "$@" 2>"$tmp/error" || status=$?

@@ -1,0 +1,15 @@
+import '@girs/gjs';
+import '@girs/gjs/dom';
+import '@girs/gjs/ambient';
+import '@girs/glib-2.0/ambient';
+import '@girs/gio-2.0/ambient';
+import '@girs/gdk-3.0/ambient';
+import '@girs/gtk-3.0/ambient';
+import '@girs/gtk-4.0/ambient';
+import '@girs/adw-1/ambient';
+import '@girs/gtklayershell-0.1/ambient';
+import '@girs/gdkpixbuf-2.0/ambient';
+import '@girs/pango-1.0/ambient';
+import '@girs/pangocairo-1.0/ambient';
+import '@girs/cairo-1.0/ambient';
+import '@girs/rsvg-2.0/ambient';

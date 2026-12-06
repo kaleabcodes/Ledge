@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/ledge_<version>_all.deb. Does not install anything.
+# Builds dist/ledge_<version>_all.deb from build/src (run make build first). Does not install anything.
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."

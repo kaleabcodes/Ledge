@@ -126,43 +126,48 @@ Ledge runs entirely on your computer and has no account, analytics or telemetry.
 
 ## Development
 
-Ledge is written in JavaScript for [GJS](https://gjs.guide), with GTK 3 for the island, panel and cards, GTK 4 and libadwaita for Settings, and Cairo for drawing. There is no build step.
+Ledge is written in TypeScript for [GJS](https://gjs.guide), with GTK 3 for the island, panel and cards, GTK 4 and libadwaita for Settings, and Cairo for drawing. Node is only needed to compile it: `make build` turns `src/*.ts` into `build/src/*.js`, which GJS runs, and the packages and release tarball already hold that build.
 
 ```bash
 git clone https://github.com/kaleabcodes/ledge.git
 cd ledge
 sudo apt install gjs gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb   # or your distribution's names
-gjs -m src/main.js        # run from source (quit an installed Ledge first)
-tests/run.sh              # run every test in a throwaway home folder
+npm ci                    # TypeScript and the GJS type definitions (Node 20 or newer)
+make build                # type-check, then compile src/ and tests/ to build/
+gjs -m build/src/main.js  # run it (quit an installed Ledge first)
+make check                # type-check only
+tests/run.sh              # build, then run every test in a throwaway home folder
 make install DESTDIR=/tmp/ledge-root PREFIX=/usr   # what every package installs
 packaging/build-deb.sh    # dist/ledge_<version>_all.deb (also build-rpm.sh, build-arch.sh)
 ```
 
-The tests run on Ubuntu, Fedora and Arch on every push. On Arch they also run the island inside a headless Sway, to test the layer shell.
+On every push, CI type-checks and builds once, then runs the tests on Ubuntu, Fedora and Arch. On Arch they also run the island inside a headless Sway, to test the layer shell.
 
 ### Project structure
 
 ```
 ledge/
 ├── src/
-│   ├── main.js            Entry point and command line
-│   ├── tab.js             The island window
-│   ├── place.js, desktop.js   Placing windows on the edge (X11 or the layer shell), and what desktop this is
-│   ├── draw.js            Island shape and drawing, in Cairo
-│   ├── panel.js           The panel the island opens into
-│   ├── card.js, cards.js  Card windows and the data behind each card
-│   ├── usage.js           Worker that counts AI tokens from local logs
-│   ├── media.js, lyrics.js, spotify.js   Music, lyrics and Spotify likes
-│   ├── clipboard.js       Clipboard history
-│   ├── ports.js           Who holds each port
-│   ├── actions.js         Quick actions
-│   ├── settings.js        The Settings app (GTK 4, libadwaita)
-│   ├── system.js          Start at login, keyboard shortcut, Claude status line
-│   ├── config.js, colors.js, icons.js   Settings storage, colour themes, icons
+│   ├── main.ts            Entry point and command line
+│   ├── tab.ts             The island window
+│   ├── place.ts, desktop.ts   Placing windows on the edge (X11 or the layer shell), and what desktop this is
+│   ├── draw.ts            Island shape and drawing, in Cairo
+│   ├── panel.ts           The panel the island opens into
+│   ├── card.ts, cards.ts  Card windows and the data behind each card
+│   ├── usage.ts           Worker that counts AI tokens from local logs
+│   ├── media.ts, lyrics.ts, spotify.ts   Music, lyrics and Spotify likes
+│   ├── clipboard.ts       Clipboard history
+│   ├── ports.ts           Who holds each port
+│   ├── actions.ts         Quick actions
+│   ├── settings.ts        The Settings app (GTK 4, libadwaita)
+│   ├── system.ts          Start at login, keyboard shortcut, Claude status line
+│   ├── config.ts, colors.ts, icons.ts   Settings storage, colour themes, icons
 │   └── claude-statusline.sh   Optional: saves Claude's limit percentages
 ├── tests/                 Test suites; tests/run.sh runs them all
+├── build/                 Compiled JavaScript from make build (not in git)
 ├── packaging/             .deb, .rpm and Arch packages, the app icon, desktop entry and AppStream data
-├── Makefile               make install, used by every package
+├── Makefile               make build and make install, used by every package
+├── package.json, tsconfig.json   TypeScript, for building only
 ├── docs/images/           Screenshots used in this README
 └── .github/workflows/     Tests on every push; a release for every v* tag
 ```

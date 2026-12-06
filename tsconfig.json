@@ -1,0 +1,21 @@
+{
+  // src/*.ts compiles to build/src/*.js, which GJS runs; tests/tsconfig.json adds the tests.
+  // Imports keep their .js names: they name the compiled file.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023"],
+    "types": [],
+    "rootDir": ".",
+    "outDir": "build",
+    "strict": true,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
+    "skipLibCheck": true,
+    "removeComments": false,
+    "newLine": "lf",
+    "noEmitOnError": true
+  },
+  "include": ["src/**/*.ts"]
+}

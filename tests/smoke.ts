@@ -1,0 +1,122 @@
+import Gdk from 'gi://Gdk?version=3.0';
+import GLib from 'gi://GLib';
+import Cairo from 'cairo';
+import System from 'system';
+Gdk.set_allowed_backends('x11');
+const {default: Gtk} = await import('gi://Gtk?version=3.0');
+const {EdgeTab} = await import('../src/tab.js');
+const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../src/draw.js');
+const {loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
+if (!GLib.getenv('LEDGE_CONFIG_DIR'))
+    throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
+Gtk.init(null);
+const out = ARGV[0];
+const loop = new GLib.MainLoop(null, false);
+const wait = ms => new Promise<void>(r => GLib.timeout_add(0, ms, () => (r(), false)));
+let failed = 0;
+const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };
+
+const all = loadConfig().actions;
+const defaults = all.filter(x => x.enabled);
+check('all 10 cards are listed once', new Set(all.map(x => x.type)).size === all.length && all.length === 13);
+check('3 default actions', defaults.length === 3);
+const claude = {icon: 'claude', text: '80%', progress: 0.8}, codex = {icon: 'codex', text: '67%', progress: 0.67};
+const note = {icon: 'activity', title: 'Server down', text: 'https://a-very-long-address.example.com/x'};
+for (const side of ['left', 'right', 'top']) {
+    for (const [name, s] of Object.entries({closed: {}, one: {live: [{icon: 'timer', text: '18 min', progress: 0.3}]},
+        live: {live: [claude, codex], light: true}, four: {live: [claude, codex, {...claude, icon: 'antigravity', text: '100%'}, {...codex, icon: 'cursor', text: '100%'}]},
+        message: {message: 1, note}, drag: {dragging: true, live: [claude, codex]}, hide: {hide: 1}})) {
+        const surf = new Cairo.ImageSurface(Cairo.Format.ARGB32, ...windowSize(side));
+        const cr = new Cairo.Context(surf);
+        draw(cr, {side, ...s});
+        cr.$dispose();
+        surf.writeToPNG(`${out}/${side}-${name}.png`);
+    }
+}
+
+(async () => {
+    check('opens on click by default', loadConfig().openOn === 'click');
+    saveConfig({size: 'small', openOn: 'hover', actions: all});
+    let opened = 0;
+    const t = new EdgeTab({onOpen: () => opened++, onSettings() {}});
+    await wait(400);
+    const a = t._area();
+    const pos = () => t.win.get_window().get_origin().slice(1);
+    const click = (x, y) => { t.pressAt(x, y, t.x + x, t.y + y); t.release(x, y, t.x + x, t.y + y); };
+    check('starts on right edge', pos()[0] === a.x + a.width - W, pos());
+    opened = 0; t.enter();
+    check('hover mode opens on hover', opened === 1);
+    t.leave();
+    saveConfig({size: 'small', openOn: 'click', actions: all}); await wait(400);
+    opened = 0; t.enter();
+    check('click mode ignores hover', opened === 0);
+    click(W - 15, CY);
+    check('click mode opens on click', opened === 1);
+    click(20, 20);
+    check('a click beside the island does nothing', opened === 1);
+    const drag = (x, y) => {
+        const spot = hubSpot(t.side), [gx, gy] = t._hub();
+        t.pressAt(...spot, gx, gy);
+        t.motionTo(0, 0, x, y);
+        t.release(0, 0, x, y);
+    };
+    t.pressAt(DRAG_X, CY, t.x + DRAG_X, t.y + CY);
+    t.motionTo(0, 0, 300, 500); await wait(60);
+    check('drag moves window', t.dragging && pos()[0] === 300 - DRAG_X, pos());
+    t.release(0, 0, 300, 500); await wait(450);
+    check('snaps left, without opening', t.side === 'left' && pos()[0] === a.x && opened === 1, pos());
+    check('position saved', loadState().side === 'left');
+    saveState({side: 'right', rel: 0.9}); await wait(400);
+    check('side from settings applies live', t.side === 'right' && pos()[0] === a.x + a.width - W);
+    for (const side of ['right', 'top']) {
+        for (const rel of [0, 1]) {
+            saveState({side, rel}); await wait(300);
+            const centre = side === 'top' ? t.x + CY - a.x : t.y + CY - a.y, room = side === 'top' ? a.width : a.height;
+            check(`${side}: island on screen at rel ${rel}`, Math.min(centre, room - centre) >= 80, centre);
+        }
+    }
+    saveState({side: 'top', rel: 0.5}); await wait(400);
+    check('top: centred, below the top bar', pos()[1] === a.y && Math.abs(pos()[0] + H / 2 - (a.x + a.width / 2)) <= 1 &&
+        t.win.get_window().get_width() === H, pos());
+    const [bx] = hubSpot('top');
+    drag(a.x + a.width - 100, 600); await wait(450);
+    check('drag from top to right', t.side === 'right' && pos()[0] === a.x + a.width - W && Math.abs(pos()[1] + CY - 600) <= 2, pos());
+    drag(700, a.y + 60); await wait(450);
+    check('drag from right to top', t.side === 'top' && pos()[1] === a.y && Math.abs(pos()[0] + bx - 700) <= 2, pos());
+    saveState({side: 'right', rel: 0.5});
+    saveConfig({size: 'small', autoHide: true, actions: defaults}); await wait(400);
+    t.leave(); await wait(2300);
+    check('auto-hides', t.hide === 1);
+    t.enter(); await wait(400);
+    check('comes back under the pointer', t.hide === 0);
+    saveConfig({size: 'small', actions: [{type: 'bogus'}, {type: 'constructor'}, {type: 'lock', color: 'red', icon: 'x'}]}); await wait(300);
+    check('bad config is cleaned', t.visible.length === 1);
+    saveConfig({size: 'small', actions: Array(9).fill({type: 'url', value: 'x'})}); await wait(300);
+    check('at most 6 switched on', t.visible.length === 6);
+    saveState({...loadState(), pins: ['cursor', 'bogus']}); await wait(300);
+    check('pins are read, unknown ones dropped', t.pins?.join() === 'cursor');
+    drag(700, a.y + 60); await wait(450);
+    check('dragging keeps the pins', loadState().pins?.join() === 'cursor');
+    saveState({side: 'right', rel: 0.5}); await wait(400);
+    t.announce({icon: 'zap', title: 'Hi', text: ''}); await wait(600);
+    check('message stretches the island', t.message === 1);
+    t.announce({icon: 'claude', title: 'Second', text: ''}); await wait(2000);
+    check('messages take turns', t.message === 1 && t.note.title === 'Hi' && t._queue.length === 1);
+    await wait(2000);
+    check('then the next one shows', t.message === 1 && t.note.title === 'Second');
+    t.setCovered(true); t.announce({icon: 'zap', title: 'Later', text: ''}); await wait(4600);
+    check('waits while the panel is open', t.note.title === 'Second' && t._queue.length === 1);
+    t.setCovered(false); await wait(4600);
+    check('shows once it closes', t.note.title === 'Later');
+    await wait(4000);
+    check('message goes away', t.message === 0);
+    saveConfig({size: 'large', actions: defaults}); await wait(500);
+    check('large size resizes and stays on the edge', t.win.get_window().get_width() === Math.round(W * 1.4) &&
+        pos()[0] === a.x + a.width - Math.round(W * 1.4), pos());
+    opened = 0; click((W - 15) * 1.4, CY * 1.4);
+    check('large size: opens on click', opened === 1);
+    t.destroy();
+})().catch(e => { logError(e); failed++; }).finally(() => loop.quit());
+await loop.runAsync();
+print(failed ? `${failed} failed` : 'all passed');
+System.exit(failed ? 1 : 0);

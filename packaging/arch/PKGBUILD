@@ -14,7 +14,8 @@ optdepends=('gtk-layer-shell: place the island on KDE, Hyprland, Sway and other 
             'psmisc: stop the program holding a port'
             'wireplumber: mute action')
 makedepends=('make')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# The release tarball, which holds the compiled build/src: no Node needed.
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 package() {

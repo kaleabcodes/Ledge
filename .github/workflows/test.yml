@@ -1,6 +1,6 @@
-# Runs the tests on every push and pull request on Ubuntu (the oldest supported, 25.04),
-# Fedora and Arch, and builds each one's package. Arch also tests the layer shell in a
-# headless Sway.
+# Compiles the TypeScript once, then runs the tests on every push and pull request on Ubuntu
+# (the oldest supported, 25.04), Fedora and Arch, and builds each one's package from that
+# build. Arch also tests the layer shell in a headless Sway.
 name: Test
 on:
   push:
@@ -8,8 +8,24 @@ on:
   pull_request:
   workflow_call: # the release workflow builds its packages here
 jobs:
+  build:
+    name: Type check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: make build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: build/
   test:
     name: ${{ matrix.name }}
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container: ${{ matrix.image }}
@@ -59,9 +75,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Trust the checkout # git archive refuses a folder another user owns
         run: git config --global --add safe.directory "$PWD"
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: build
+      - name: Restore what artifacts drop # the executable bits
+        run: chmod +x build/src/main.js build/src/claude-statusline.sh
       - name: Run the tests
         if: matrix.name != 'openSUSE' # (a missing matrix value counts as false here)
-        run: tests/run.sh
+        run: LEDGE_NO_BUILD=1 tests/run.sh
       - name: Build the package
         run: ${{ matrix.build }}
       - name: Install the package
@@ -71,5 +93,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.name != 'openSUSE' # the same .rpm as Fedora's
         with:
-          name: ${{ matrix.name }}
-          path: dist/*
+          name: package-${{ matrix.name }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
