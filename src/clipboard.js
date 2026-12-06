@@ -6,6 +6,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=3.0';
 import {CONFIG_DIR} from './config.js';
+import {placement} from './desktop.js';
 
 const MAX_ITEMS = 50, MAX_IMAGES = 10, MAX_TEXT = 1_000_000, MAX_PIXELS = 20_000_000;
 const DATA = GLib.build_filenamev([CONFIG_DIR, 'data']);
@@ -50,10 +51,85 @@ export class ClipboardHistory {
 
     watch() {
         this.clip = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+        // On native Wayland (the layer shell) GTK sees copies only while Ledge has the focus.
+        // wl-paste can watch all of them, where the compositor allows it (KDE, Hyprland, Sway…).
+        if (placement === 'layer' && GLib.find_program_in_path('wl-paste'))
+            this._watchWayland();
+        else
+            this._watchGtk();
+    }
+
+    _watchGtk() {
         this.clip.connect('owner-change', () => {
             if (this.enabled())
                 this._capture();
         });
+    }
+
+    // wl-paste --watch runs `echo` after every copy: one line each.
+    _watchWayland() {
+        const started = GLib.get_monotonic_time();
+        const proc = Gio.Subprocess.new(['wl-paste', '--watch', 'echo'],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        const lines = new Gio.DataInputStream({base_stream: proc.get_stdout_pipe(), close_base_stream: true});
+        const next = () => lines.read_line_async(GLib.PRIORITY_DEFAULT, null, (_s, res) => {
+            const [line] = lines.read_line_finish_utf8(res);
+            if (line === null) { // stopped. Right away: this compositor does not allow watching.
+                if (GLib.get_monotonic_time() - started < 2_000_000)
+                    this._watchGtk();
+                return;
+            }
+            if (this.enabled())
+                this._captureWayland().catch(logError);
+            next();
+        });
+        next();
+        this._wlWatch = proc;
+    }
+
+    // On quit: wl-paste would go on running.
+    stop() {
+        this._wlWatch?.force_exit();
+        this._wlWatch = null;
+    }
+
+    async _captureWayland() {
+        const turn = this._turn = (this._turn ?? 0) + 1;
+        const paste = async (...args) => {
+            const proc = Gio.Subprocess.new(['wl-paste', '--no-newline', ...args],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            const [out] = await new Promise((resolve, reject) => proc.communicate_async(null, null, (p, res) => {
+                try { resolve(p.communicate_finish(res).slice(1)); } catch (e) { reject(e); }
+            }));
+            return proc.get_successful() && out ? out : null;
+        };
+        const current = () => turn === this._turn && this.enabled();
+        const types = new TextDecoder().decode((await paste('--list-types'))?.toArray() ?? []).split('\n');
+        if (!current() || types.some(t => SECRET.test(t)))
+            return;
+        const has = re => types.find(t => re.test(t));
+        const text = bytes => new TextDecoder().decode(bytes.toArray());
+        const uris = has(/^(text\/uri-list|x-special\/gnome-copied-files)$/);
+        const plain = has(/^(text\/plain;charset=utf-8|UTF8_STRING|text\/plain|STRING|TEXT)$/i);
+        const image = has(/^image\/(png|jpeg|bmp|gif|webp)$/);
+        if (uris) {
+            const out = await paste('--type', uris);
+            const files = out ? text(out).split(/\r?\n/).filter(l => /^[a-z]+:\/\//.test(l)) : [];
+            if (current() && files.length)
+                this.add({type: 'files', files});
+        } else if (plain) {
+            const out = await paste('--type', plain);
+            const value = out && out.get_size() <= MAX_TEXT * 4 ? text(out) : '';
+            if (current() && value.trim() && value.length <= MAX_TEXT)
+                this.add({type: classify(value), text: value});
+        } else if (image) {
+            const out = await paste('--type', image);
+            if (!out || !current())
+                return;
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(Gio.MemoryInputStream.new_from_bytes(out), null);
+            if (pixbuf.get_width() * pixbuf.get_height() <= MAX_PIXELS)
+                this.add({type: 'image', image: pixbuf});
+        }
     }
 
     _capture() {

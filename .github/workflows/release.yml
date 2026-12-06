@@ -1,5 +1,5 @@
-# Tag a version (git tag v0.8.1 && git push origin v0.8.1) and this builds the packages and
-# publishes a GitHub release with them, named by version like ledge_0.8.1_all.deb.
+# Tag a version (git tag v0.9.0 && git push origin v0.9.0) and this tests and builds the packages
+# on Ubuntu, Fedora and Arch, then publishes a GitHub release with them, named by version.
 name: Release
 on:
   push:
@@ -7,32 +7,47 @@ on:
 permissions:
   contents: write
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches VERSION
         run: test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
-      - name: Build the package
-        run: packaging/build-deb.sh
-      - name: Write the checksums and release notes
+  build:
+    needs: check
+    uses: ./.github/workflows/test.yml
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Add the source, checksums and release notes
         run: |
+          make dist
           v=$(cat VERSION)
-          (cd dist && sha256sum ledge_* > SHA256SUMS)
+          (cd dist && sha256sum ledge* > SHA256SUMS)
           cat > notes.md <<EOF
           ## Install
 
-          Ubuntu 25.04 or newer: download \`ledge_${v}_all.deb\`, then run
+          | Distribution | Download | Install |
+          |---|---|---|
+          | Ubuntu 25.04+, Debian 13+ | \`ledge_${v}_all.deb\` | \`sudo apt install ./ledge_${v}_all.deb\` |
+          | Fedora 42+ | \`ledge-${v}-1.noarch.rpm\` | \`sudo dnf install ./ledge-${v}-1.noarch.rpm\` |
+          | openSUSE Tumbleweed | \`ledge-${v}-1.noarch.rpm\` | \`sudo zypper install ./ledge-${v}-1.noarch.rpm\` |
+          | Arch, Manjaro, EndeavourOS | \`ledge-${v}-1-any.pkg.tar.zst\` | \`sudo pacman -U ./ledge-${v}-1-any.pkg.tar.zst\` |
+          | Anything else | \`ledge-${v}.tar.gz\` | \`tar xf ledge-${v}.tar.gz && cd ledge-${v} && sudo make install\` |
 
-          \`\`\`bash
-          sudo apt install ./ledge_${v}_all.deb
-          \`\`\`
+          On KDE, Hyprland, Sway and other Wayland desktops, also install gtk-layer-shell so Ledge can sit on the screen edge.
 
-          To check the download first: \`sha256sum -c SHA256SUMS --ignore-missing\`
+          Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`.
           EOF
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/ledge_* dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/ledge* dist/SHA256SUMS \
             --title "Ledge $(cat VERSION)" --notes-file notes.md --generate-notes

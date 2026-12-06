@@ -25,6 +25,7 @@ jobs:
                 gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 gsettings-desktop-schemas \
                 xvfb xauth dbus dbus-x11 libglib2.0-bin jq python3 procps psmisc dpkg-dev fonts-cantarell
             build: packaging/build-deb.sh
+            installs: apt-get install -y --no-install-recommends ./dist/ledge_*_all.deb
           - name: Fedora
             image: fedora:latest
             install: |
@@ -32,29 +33,44 @@ jobs:
                 /usr/bin/xvfb-run /usr/bin/xauth /usr/bin/dbus-run-session /usr/bin/gdbus /usr/bin/fuser \
                 jq python3 procps-ng abattis-cantarell-fonts
             build: packaging/build-rpm.sh
+            installs: dnf install -y ./dist/ledge-*.noarch.rpm
           - name: Arch
             image: archlinux:latest
             install: |
               pacman -Syu --noconfirm --needed git make base-devel gjs gtk3 gtk4 libadwaita librsvg \
                 gsettings-desktop-schemas xorg-server-xvfb xorg-xauth dbus glib2 jq python procps-ng psmisc \
-                cantarell-fonts sway gtk-layer-shell
+                cantarell-fonts sway gtk-layer-shell wl-clipboard
               # Arch gives sway a capability, which a container refuses to run: a copy has none.
               cp /usr/bin/sway /usr/local/bin/sway
               useradd -m builder # makepkg does not run as root
             build: |
               chown -R builder .
               su builder -c packaging/build-arch.sh
+            installs: pacman -U --noconfirm ./dist/ledge-*-any.pkg.tar.zst
+          # Only builds and installs the package, to check its dependency names resolve.
+          - name: openSUSE
+            image: opensuse/tumbleweed
+            install: zypper --non-interactive install git make rpm-build tar gzip
+            tests: false
+            build: packaging/build-rpm.sh
+            installs: zypper --non-interactive --no-gpg-checks install ./dist/ledge-*.noarch.rpm
     steps:
       - name: Install the dependencies
         run: ${{ matrix.install }}
       - uses: actions/checkout@v4
+      - name: Trust the checkout # git archive refuses a folder another user owns
+        run: git config --global --add safe.directory "$PWD"
       - name: Run the tests
-        run: |
-          git config --global --add safe.directory "$PWD"
-          tests/run.sh
+        if: matrix.tests != false
+        run: tests/run.sh
       - name: Build the package
         run: ${{ matrix.build }}
+      - name: Install the package
+        run: |
+          ${{ matrix.installs }}
+          test -x /usr/bin/ledge && test -f /usr/share/ledge/main.js
       - uses: actions/upload-artifact@v4
+        if: matrix.name != 'openSUSE' # the same .rpm as Fedora's
         with:
           name: ${{ matrix.name }}
           path: dist/*

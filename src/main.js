@@ -264,6 +264,7 @@ app.connect('command-line', (_a, cmd) => {
 app.connect('shutdown', () => {
     if (tab)
         history.persist();
+    history?.stop();
 });
 // The name of this function moved between GLib versions: try each one, newest first.
 const glibUnix = await import('gi://GLibUnix').then(m => m.default).catch(() => ({}));

@@ -3,6 +3,7 @@
 // Checks that the island and the panel become layer surfaces at the right place, and that
 // dragging works without screen coordinates.
 import Gdk from 'gi://Gdk?version=3.0';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
 Gdk.set_allowed_backends('wayland');
@@ -54,5 +55,26 @@ check('panel is a layer surface', LS.is_layer_window(panel.win));
 check('panel takes the keyboard when asked', LS.get_keyboard_interactivity(panel.win));
 check('panel opens on the left edge', margins(panel.win)[0] === 0, `${margins(panel.win)}`);
 panel.close();
+
+// Clipboard history sees copies from other apps, which GTK alone does not on native Wayland.
+const {ClipboardHistory} = await import('../src/clipboard.js');
+const history = new ClipboardHistory({enabled: () => true});
+history.watch();
+await wait(500);
+const copy = (args, input) => {
+    const p = Gio.Subprocess.new(['wl-copy', ...args], Gio.SubprocessFlags.STDIN_PIPE);
+    p.communicate(input ? new GLib.Bytes(input) : null, null);
+};
+copy(['copied from another app']);
+await wait(800);
+check('clipboard history records a copy', history.items[0]?.text === 'copied from another app', history.items[0]?.text);
+copy(['--type', 'text/plain;x-kde-passwordManagerHint=secret', 'hunter2']);
+await wait(800);
+check('secret copies are skipped', !history.items.some(i => i.text === 'hunter2'));
+const png = GLib.base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGNQAwMGCAUADIYBydyBNRIAAAAASUVORK5CYII=');
+copy(['--type', 'image/png'], png);
+await wait(800);
+check('clipboard history records an image', history.items[0]?.type === 'image' && history.items[0].image.get_width() === 2);
+history.stop();
 t.destroy();
 System.exit(failed ? 1 : 0);

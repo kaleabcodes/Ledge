@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Ledge (formerly Quick Access) is a GNOME desktop app for Ubuntu 25.04+, written in plain JavaScript modules for GJS. There is no build step and no npm. The island sits on a screen edge, shows live items, and grows into a panel when clicked.
+Ledge (formerly Quick Access) is a Linux desktop app, packaged for Ubuntu 25.04+, Fedora, openSUSE and Arch, written in plain JavaScript modules for GJS. There is no build step and no npm. The island sits on a screen edge, shows live items, and grows into a panel when clicked.
 
 ## Commands
 
@@ -10,7 +10,8 @@ Ledge (formerly Quick Access) is a GNOME desktop app for Ubuntu 25.04+, written 
 gjs -m src/main.js                      # run from source; run `ledge --quit` first if the installed app is running
 LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m src/main.js   # run without touching the real ~/.config/ledge
 tests/run.sh                            # every offline suite, in a throwaway HOME with GSETTINGS_BACKEND=memory
-packaging/build-deb.sh                  # dist/ledge_<VERSION>_all.deb
+make install DESTDIR=/tmp/root PREFIX=/usr   # the file layout every package uses
+packaging/build-deb.sh                  # dist/ledge_<VERSION>_all.deb (build-rpm.sh and build-arch.sh need rpmbuild / makepkg)
 ```
 
 Run a single suite the way `tests/run.sh` does, always with its own `LEDGE_CONFIG_DIR`:
@@ -19,13 +20,14 @@ Run a single suite the way `tests/run.sh` does, always with its own `LEDGE_CONFI
 LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m tests/cards.js
 LEDGE_CONFIG_DIR=$(mktemp -d) xvfb-run -a gjs -m tests/panel.js   # suites that open windows need a screen
 tests/media.sh                          # music, against tests/fake-player.js on a private D-Bus session
+LEDGE_CONFIG_DIR=$(mktemp -d) tests/layer.sh   # layer shell and Wayland clipboard, in a headless Sway (needs sway, gtk-layer-shell, wl-clipboard)
 ```
 
 Suites print `ok`/`FAIL` lines; `tests/run.sh` treats any `FAIL` line as a failure. `gjs -m tests/cards.js --live` checks against tools that are really installed and signed in. That is optional and never run in CI.
 
 There is no linter; match the surrounding style: four spaces, single quotes, semicolons.
 
-Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workflows/release.yml` refuses a tag that doesn't match `VERSION`; it builds the packages, named by version (`ledge_<VERSION>_all.deb`), and publishes them with `SHA256SUMS` and install notes. `test.yml` runs `tests/run.sh` in an `ubuntu:25.04` container, because ubuntu-latest's libadwaita is older than 1.6.
+Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workflows/release.yml` refuses a tag that doesn't match `VERSION`; it builds the packages, named by version (`ledge_<VERSION>_all.deb`), and publishes them with `SHA256SUMS` and install notes. `test.yml` runs `tests/run.sh` and builds and installs the package in `ubuntu:25.04`, Fedora and Arch containers (ubuntu-latest's libadwaita is older than 1.6), and only builds and installs on openSUSE. The release workflow reuses it and publishes its packages.
 
 ## Architecture
 
@@ -35,7 +37,12 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 - AI token counting (`src/usage.js`) is a worker subprocess that prints JSON.
 - So `src/config.js` must stay GLib/Gio-only, because it is imported by both the GTK 3 side and the GTK 4 side.
 
-**Everything except Settings is GTK 3 on X11.** `main.js` calls `Gdk.set_allowed_backends('x11')` before GTK loads. This is deliberate: GNOME doesn't let Wayland clients place their own windows, so the island, panel and cards run through XWayland. The call is used instead of `GDK_BACKEND` so that apps Ledge launches don't inherit it.
+**Everything except Settings is GTK 3, placed one of two ways** (`desktop.js` `placement`, read before GTK loads):
+- `x11` on GNOME and X11 desktops. GNOME doesn't let Wayland clients place their own windows, so `main.js` calls `Gdk.set_allowed_backends('x11')` and the windows run through XWayland.
+- `layer` on other Wayland desktops when the gtk-layer-shell typelib is installed (KDE, Hyprland, Sway…): native Wayland, each window a layer surface anchored top-left, its position set as margins. If the compositor turns out not to offer it, `main.js` starts again with `LEDGE_BACKEND=x11`.
+- Windows never call `move()` or `get_root_coords()` directly: they go through `place.js` (`prepare`, `moveTo`, `rootCoords`), which handles both.
+- The backend is set with `set_allowed_backends`, not `GDK_BACKEND`, so apps Ledge launches don't inherit it. `LEDGE_BACKEND=x11|layer` forces one.
+- GNOME-only things are guarded: the keyboard shortcut (`system.js` `canSetShortcut`; elsewhere Settings shows the command), dark mode (`desktop.js` `colorScheme`, from the portal outside GNOME) and the dark mode action. Clipboard history uses `wl-paste --watch` on the layer path, because GTK sees copies there only while focused.
 
 **Settings and the island talk through files, not IPC.**
 - Settings writes `config.json` in `CONFIG_DIR` (`~/.config/ledge`, or `LEDGE_CONFIG_DIR`).
@@ -52,6 +59,8 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 **Cards are data.** `CARDS` in `src/cards.js` maps each type to `load()`, which returns `{sections, blocks, note}`. `card.js` (a card on its own) and `panel.js` (a tab) render that same structure. To add a feature, add a `TYPES` entry in `config.js` and a `CARDS` entry, then give it a switch in `settings.js`.
 
 **Live items on the closed island** are `{icon, text, progress?}` (up to `MAX_PINS`). `aiLive()` builds them for the AI tools, and `main.js` `updateLive()` adds music and the timer. Short messages, such as limit warnings and new songs, go through `tab.announce(note)`.
+
+**Packaging.** The `Makefile`'s `install` target is the single file layout; `build-deb.sh`, `ledge.spec` and `arch/PKGBUILD` all call it. A new source file under `src/` is picked up automatically. Release files are named by version (`ledge_<v>_all.deb`, `ledge-<v>-1.noarch.rpm`, `ledge-<v>-1-any.pkg.tar.zst`, `ledge-<v>.tar.gz`), and the AppStream file lists each release.
 
 **Rename migration.** `config.js` (moving folders at import) and `system.js` `moveFromQuickAccess()` (autostart, keybinding path and Claude statusLine path) move a Quick Access install over to Ledge. `config.js` skips this when `LEDGE_CONFIG_DIR` is set, so tests never touch real folders.
 

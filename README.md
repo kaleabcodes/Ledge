@@ -6,12 +6,12 @@
 
 **Your dev status, on the edge of the screen.**
 
-A small island on the edge of your Ubuntu desktop that shows your AI limits, the song that's playing and your clipboard, and opens into a panel when you click it.
+A small island on the edge of your Linux desktop that shows your AI limits, the song that's playing and your clipboard, and opens into a panel when you click it.
 
 [![Release](https://img.shields.io/github/v/release/kaleabcodes/ledge?color=262626&label=release)](https://github.com/kaleabcodes/ledge/releases/latest)
 [![Test](https://github.com/kaleabcodes/ledge/actions/workflows/test.yml/badge.svg)](https://github.com/kaleabcodes/ledge/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-262626)](LICENSE)
-![Ubuntu 25.04+](https://img.shields.io/badge/Ubuntu-25.04%2B-262626?logo=ubuntu&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Ubuntu%20%C2%B7%20Fedora%20%C2%B7%20Arch-262626?logo=linux&logoColor=white)
 
 [Install](#install) &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy) &nbsp;&nbsp; [Development](#development) &nbsp;&nbsp; [Contributing](CONTRIBUTING.md)
 
@@ -19,7 +19,7 @@ A small island on the edge of your Ubuntu desktop that shows your AI limits, the
 
 </div>
 
-Ledge is a normal desktop app for GNOME, not a shell extension, so it keeps working when GNOME updates. It reads everything from your own computer, and it never sends your data anywhere you didn't turn on.
+Ledge is a normal desktop app, not a shell extension, so it keeps working when your desktop updates. It runs on GNOME, KDE Plasma, Hyprland, Sway and other desktops, on Ubuntu, Fedora, Arch and other distributions. It reads everything from your own computer, and it never sends your data anywhere you didn't turn on.
 
 ## Features
 
@@ -64,18 +64,27 @@ A libadwaita Settings window, with a switch for every feature, reordering, a key
 
 ## Install
 
-Ledge needs **Ubuntu 25.04 or newer** with the standard GNOME desktop.
+Download the package for your distribution from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest), then install it from the folder you downloaded it to:
 
-1. Download `ledge_<version>_all.deb` from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest).
-2. Open it with App Center, or install it from a terminal in the folder you downloaded it to:
+| Distribution | Package | Install |
+|---|---|---|
+| Ubuntu 25.04+, Debian 13+ | `ledge_<version>_all.deb` | `sudo apt install ./ledge_*_all.deb` |
+| Fedora 42+ | `ledge-<version>-1.noarch.rpm` | `sudo dnf install ./ledge-*.noarch.rpm` |
+| openSUSE Tumbleweed | `ledge-<version>-1.noarch.rpm` | `sudo zypper install ./ledge-*.noarch.rpm` |
+| Arch, Manjaro, EndeavourOS | `ledge-<version>-1-any.pkg.tar.zst` | `sudo pacman -U ./ledge-*-any.pkg.tar.zst` |
+| Anything else | `ledge-<version>.tar.gz` | `tar xf ledge-*.tar.gz && cd ledge-*/ && sudo make install` |
 
-   ```bash
-   sudo apt install ./ledge_*_all.deb
-   ```
+Then open **Ledge** from your apps. Settings opens and the island appears on the right edge; right-click the island to come back to Settings.
 
-3. Open **Ledge** from your apps. Settings opens and the island appears on the right edge; right-click the island to come back to Settings.
+Each release has a `SHA256SUMS` file: `sha256sum -c SHA256SUMS --ignore-missing` checks your download. To update, install the newer package the same way. To remove Ledge, use your package manager (`sudo apt remove ledge`, `sudo dnf remove ledge`, `sudo pacman -R ledge`) or `sudo make uninstall`.
 
-To update, install the newer `.deb` the same way. To remove it, run `sudo apt remove ledge`.
+### Desktops
+
+| Desktop | What to know |
+|---|---|
+| GNOME | Works as it is. |
+| KDE Plasma, Hyprland, Sway and other Wayland desktops with the layer shell | Install **gtk-layer-shell** too (`gir1.2-gtklayershell-0.1` on Debian and Ubuntu), so Ledge can sit on the screen edge, and **wl-clipboard** for clipboard history. Add the keyboard shortcut in your desktop's settings; Settings shows the command. |
+| X11 desktops (Xfce, Cinnamon, MATE) | Works through X11. Add the keyboard shortcut in your desktop's settings. |
 
 > Coming from Quick Access, Ledge's old name? Installing Ledge replaces it, and your settings, clipboard history, keyboard shortcut and start at login carry over.
 
@@ -117,16 +126,19 @@ Ledge runs entirely on your computer and has no account, analytics or telemetry.
 
 ## Development
 
-Ledge is written in JavaScript for [GJS](https://gjs.guide), with GTK 3 for the island, panel and cards, GTK 4 and libadwaita for Settings, and Cairo for drawing.
+Ledge is written in JavaScript for [GJS](https://gjs.guide), with GTK 3 for the island, panel and cards, GTK 4 and libadwaita for Settings, and Cairo for drawing. There is no build step.
 
 ```bash
 git clone https://github.com/kaleabcodes/ledge.git
 cd ledge
-sudo apt install gjs gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb
-gjs -m src/main.js     # run from source (quit an installed Ledge first)
-tests/run.sh           # run every test in a throwaway home folder
-packaging/build-deb.sh # build dist/ledge_<version>_all.deb
+sudo apt install gjs gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb   # or your distribution's names
+gjs -m src/main.js        # run from source (quit an installed Ledge first)
+tests/run.sh              # run every test in a throwaway home folder
+make install DESTDIR=/tmp/ledge-root PREFIX=/usr   # what every package installs
+packaging/build-deb.sh    # dist/ledge_<version>_all.deb (also build-rpm.sh, build-arch.sh)
 ```
+
+The tests run on Ubuntu, Fedora and Arch on every push. On Arch they also run the island inside a headless Sway, to test the layer shell.
 
 ### Project structure
 
@@ -134,7 +146,8 @@ packaging/build-deb.sh # build dist/ledge_<version>_all.deb
 ledge/
 ├── src/
 │   ├── main.js            Entry point and command line
-│   ├── tab.js             The island window (GTK 3 on XWayland, so it can place itself on the edge)
+│   ├── tab.js             The island window
+│   ├── place.js, desktop.js   Placing windows on the edge (X11 or the layer shell), and what desktop this is
 │   ├── draw.js            Island shape and drawing, in Cairo
 │   ├── panel.js           The panel the island opens into
 │   ├── card.js, cards.js  Card windows and the data behind each card
@@ -148,7 +161,8 @@ ledge/
 │   ├── config.js, colors.js, icons.js   Settings storage, colour themes, icons
 │   └── claude-statusline.sh   Optional: saves Claude's limit percentages
 ├── tests/                 Test suites; tests/run.sh runs them all
-├── packaging/             build-deb.sh and the app icon
+├── packaging/             .deb, .rpm and Arch packages, the app icon, desktop entry and AppStream data
+├── Makefile               make install, used by every package
 ├── docs/images/           Screenshots used in this README
 └── .github/workflows/     Tests on every push; a release for every v* tag
 ```
@@ -161,7 +175,7 @@ Raise the number in `VERSION`, commit, then tag it:
 git tag v$(cat VERSION) && git push origin v$(cat VERSION)
 ```
 
-The release workflow builds the package and publishes it as a GitHub release, and the download link above always points to the newest one.
+The release workflow tests and builds the packages on Ubuntu, Fedora and Arch, then publishes them with the source, checksums and install notes as a GitHub release.
 
 ## Contributing
 
