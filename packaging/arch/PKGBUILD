@@ -1,6 +1,6 @@
 # Arch Linux package, also the base for the AUR. Build with: makepkg -si
 pkgname=ledge
-pkgver=0.9.0
+pkgver=0.9.1
 pkgrel=1
 pkgdesc='Your dev status on the edge of the screen'
 arch=('any')
