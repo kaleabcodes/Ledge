@@ -15,7 +15,7 @@ A small island on the edge of your Linux desktop that shows your AI limits, the 
 
 [Install](#install) &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy) &nbsp;&nbsp; [Development](#development) &nbsp;&nbsp; [Contributing](CONTRIBUTING.md)
 
-<img src="docs/images/hero.png" alt="An Ubuntu desktop with Neovim open in a terminal, and the Ledge panel open on the right edge showing Claude at 62% and Codex at 27% of their limits">
+<img src="docs/images/hero.webp" alt="An Ubuntu desktop with Neovim open in a terminal, and the Ledge panel open on the right edge showing Claude at 62% and Codex at 27% of their limits">
 
 </div>
 
@@ -27,13 +27,13 @@ Ledge is a normal desktop app, not a shell extension, so it keeps working when y
 
 Closed, the island shows up to four live items: the AI tools closest to their limits and the song that's playing. When something needs you, it stretches into a short message, such as a new song or a limit that's about to run out.
 
-<img src="docs/images/island.png" alt="Three states of the island: closed with three rings, a new song message, and a Claude limit warning">
+<img src="docs/images/island.webp" alt="Three states of the island: closed with three rings, a new song message, and a Claude limit warning">
 
 ### One panel for the rest
 
 Click the island and it grows into a panel, with a tab for each feature and your quick actions along the bottom. Start typing to search features, projects, ports and copies.
 
-<img src="docs/images/panel.png" alt="The panel showing AI limits, the music controller and clipboard history">
+<img src="docs/images/panel.webp" alt="The panel showing AI limits, the music controller and clipboard history">
 
 | | |
 |---|---|
@@ -48,19 +48,19 @@ Click the island and it grows into a panel, with a tab for each feature and your
 
 Grab the island and drop it anywhere: it snaps to the nearest of the left, right and top edges and remembers where you left it.
 
-<img src="docs/images/drag.gif" alt="The island dragged from the right edge to the top, then to the left, then back">
+<img src="docs/images/drag.webp" alt="The island dragged from the right edge to the top, then to the left, then back">
 
 ### Any size, any colour
 
 Choose small, medium or large. Keep the soft greys, pick a colour or gradient, or let the island take its colours from the cover of the song that's playing.
 
-<img src="docs/images/top.png" alt="The island on the top edge, closed and open, coloured from the song's cover">
+<img src="docs/images/top.webp" alt="The island on the top edge, closed and open, coloured from the song's cover">
 
 ### Settings that look at home
 
 A libadwaita Settings window, with a switch for every feature, reordering, a keyboard shortcut and start at login.
 
-<img src="docs/images/settings.png" alt="The Ledge Settings window on the Features page">
+<img src="docs/images/settings.webp" alt="The Ledge Settings window on the Features page">
 
 ## Install
 
