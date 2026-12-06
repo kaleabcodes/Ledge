@@ -66,11 +66,11 @@ A libadwaita Settings window, with a switch for every feature, reordering, a key
 
 Ledge needs **Ubuntu 25.04 or newer** with the standard GNOME desktop.
 
-1. Download [`ledge_all.deb`](https://github.com/kaleabcodes/ledge/releases/latest/download/ledge_all.deb) from the latest release.
-2. Open it with App Center, or install it from a terminal:
+1. Download `ledge_<version>_all.deb` from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest).
+2. Open it with App Center, or install it from a terminal in the folder you downloaded it to:
 
    ```bash
-   sudo apt install ./ledge_all.deb
+   sudo apt install ./ledge_*_all.deb
    ```
 
 3. Open **Ledge** from your apps. Settings opens and the island appears on the right edge; right-click the island to come back to Settings.

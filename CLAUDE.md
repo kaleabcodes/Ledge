@@ -25,7 +25,7 @@ Suites print `ok`/`FAIL` lines; `tests/run.sh` treats any `FAIL` line as a failu
 
 There is no linter; match the surrounding style: four spaces, single quotes, semicolons.
 
-Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workflows/release.yml` refuses a tag that doesn't match `VERSION`; it builds the `.deb` and publishes it plus a stable `ledge_all.deb` copy, which the README's download link points at. `test.yml` runs `tests/run.sh` in an `ubuntu:25.04` container, because ubuntu-latest's libadwaita is older than 1.6.
+Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workflows/release.yml` refuses a tag that doesn't match `VERSION`; it builds the packages, named by version (`ledge_<VERSION>_all.deb`), and publishes them with `SHA256SUMS` and install notes. `test.yml` runs `tests/run.sh` in an `ubuntu:25.04` container, because ubuntu-latest's libadwaita is older than 1.6.
 
 ## Architecture
 
