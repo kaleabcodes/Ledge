@@ -61,9 +61,12 @@ const {ClipboardHistory} = await import('../src/clipboard.js');
 const history = new ClipboardHistory({enabled: () => true});
 history.watch();
 await wait(500);
-const copy = (args, input) => {
-    const p = Gio.Subprocess.new(['wl-copy', ...args], Gio.SubprocessFlags.STDIN_PIPE);
-    p.communicate(input ? new GLib.Bytes(input) : null, null);
+const copy = (args, input = null) => {
+    const p = Gio.Subprocess.new(['wl-copy', ...args], input ? Gio.SubprocessFlags.STDIN_PIPE : Gio.SubprocessFlags.NONE);
+    if (input)
+        p.communicate(new GLib.Bytes(input), null);
+    else
+        p.wait(null);
 };
 copy(['copied from another app']);
 await wait(800);

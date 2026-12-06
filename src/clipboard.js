@@ -104,7 +104,7 @@ export class ClipboardHistory {
             return proc.get_successful() && out ? out : null;
         };
         const current = () => turn === this._turn && this.enabled();
-        const types = new TextDecoder().decode((await paste('--list-types'))?.toArray() ?? []).split('\n');
+        const types = new TextDecoder().decode((await paste('--list-types'))?.toArray() ?? new Uint8Array()).split('\n');
         if (!current() || types.some(t => SECRET.test(t)))
             return;
         const has = re => types.find(t => re.test(t));
