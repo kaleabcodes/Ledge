@@ -63,6 +63,17 @@ function readClaude() {
     return settings;
 }
 
+const bundled = () => readText(GLib.build_filenamev([here, 'claude-statusline.sh']));
+function installScript() {
+    GLib.file_set_contents(script, bundled());
+    GLib.chmod(script, 0o755);
+}
+
+export function refreshClaudeScript() {
+    if (getClaudeLimits() && readText(script) !== bundled())
+        installScript();
+}
+
 export const hasClaude = () => GLib.file_test(claudeDir, GLib.FileTest.IS_DIR);
 export function getClaudeLimits() {
     try {
@@ -88,8 +99,7 @@ export function setClaudeLimits(on) {
                     Gio.FileCopyFlags.NONE, null, null);
             }
         }
-        GLib.file_set_contents(script, readText(GLib.build_filenamev([here, 'claude-statusline.sh'])));
-        GLib.chmod(script, 0o755);
+        installScript();
         settings.statusLine = {...settings.statusLine, type: 'command',
             command: /^[\w./-]+$/.test(script) ? script : GLib.shell_quote(script)};
     } else {

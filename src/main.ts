@@ -26,7 +26,7 @@ const {Media, clock, shared} = await import('./media.js');
 const {setTheme} = await import('./draw.js');
 const {chosenTheme, coverTheme} = await import('./colors.js');
 const {APP_ID, loadState, saveState} = await import('./config.js');
-const {moveFromQuickAccess} = await import('./system.js');
+const {moveFromQuickAccess, refreshClaudeScript} = await import('./system.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = (section?: string) => Gio.Subprocess.new(
@@ -195,6 +195,11 @@ app.connect('command-line', (_a, cmd) => {
             moveFromQuickAccess();
         } catch (e) {
             logError(e, 'Moving Quick Access settings');
+        }
+        try {
+            refreshClaudeScript();
+        } catch (e) {
+            logError(e, 'Updating the Claude status line script');
         }
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
         history.watch();

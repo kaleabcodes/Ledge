@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import System from 'system';
 import {newWarnings} from '../src/cards.js';
-import {getClaudeLimits, setClaudeLimits} from '../src/system.js';
+import {getClaudeLimits, refreshClaudeScript, setClaudeLimits} from '../src/system.js';
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); if (!ok) failed++; };
 const dir = GLib.getenv('CLAUDE_CONFIG_DIR'), file = `${dir}/settings.json`;
@@ -30,6 +30,11 @@ const [, out] = GLib.spawn_sync(null, ['sh', '-c', `echo '{"rate_limits":{"five_
     null, GLib.SpawnFlags.SEARCH_PATH, null);
 check('old command still runs', new TextDecoder().decode(out).startsWith('old /'));
 check('limits saved', JSON.parse(read(`${GLib.get_user_data_dir()}/ledge/claude-limits.json`)).five_hour.used_percentage === 5);
+const script = GLib.shell_unquote(now.statusLine.command), saved = read(script);
+GLib.file_set_contents(script, saved.replace(/\/ledge"/, '/quick-access"'));
+refreshClaudeScript();
+check('an outdated script is replaced at start', read(script) === saved && saved.includes('/ledge"'));
+
 setClaudeLimits(true);
 setClaudeLimits(false);
 check('switch off restores exactly', JSON.stringify(JSON.parse(read(file))) === JSON.stringify(original) && !getClaudeLimits());
