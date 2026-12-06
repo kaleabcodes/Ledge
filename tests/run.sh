@@ -9,7 +9,8 @@ export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/
     XDG_CACHE_HOME="$tmp/home/.cache" GSETTINGS_BACKEND=memory
 mkdir -p "$HOME"
 # Tests that open windows get a virtual screen when xvfb-run is installed.
-VSCREEN=(); command -v xvfb-run >/dev/null && VSCREEN=(xvfb-run -a)
+# The same size everywhere: Debian and Ubuntu default to 1280x1024, Fedora and Arch to 640x480.
+VSCREEN=(); command -v xvfb-run >/dev/null && VSCREEN=(xvfb-run -a -s "-screen 0 1280x1024x24")
 failed=()
 run() {
     local name=$1; shift
@@ -24,7 +25,7 @@ run() {
 run smoke     env LEDGE_CONFIG_DIR="$tmp/c1" "${VSCREEN[@]}" gjs -m tests/smoke.js "$tmp/s"
 run cards     env LEDGE_CONFIG_DIR="$tmp/c2" gjs -m tests/cards.js
 run panel     env LEDGE_CONFIG_DIR="$tmp/c3" "${VSCREEN[@]}" gjs -m tests/panel.js
-run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a sh -x tests/cli.sh; else sh -x tests/cli.sh; fi'
+run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a -s "-screen 0 1280x1024x24" sh -x tests/cli.sh; else sh -x tests/cli.sh; fi'
 run clipboard env LEDGE_CONFIG_DIR="$tmp/c5" gjs -m tests/clipboard.js
 run limits    tests/limits.sh
 run media     tests/media.sh

@@ -38,6 +38,8 @@ jobs:
               pacman -Syu --noconfirm --needed git make base-devel gjs gtk3 gtk4 libadwaita librsvg \
                 gsettings-desktop-schemas xorg-server-xvfb xorg-xauth dbus glib2 jq python procps-ng psmisc \
                 cantarell-fonts sway gtk-layer-shell
+              # Arch gives sway a capability, which a container refuses to run: a copy has none.
+              cp /usr/bin/sway /usr/local/bin/sway
               useradd -m builder # makepkg does not run as root
             build: |
               chown -R builder .
