@@ -28,6 +28,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.2" date="2026-12-06">
+      <description><p>Fixes Claude limits that stopped updating after the rename from Quick Access.</p></description>
+    </release>
     <release version="0.9.1" date="2026-12-06">
       <description><p>Rewritten in TypeScript. Nothing changes in use.</p></description>
     </release>
