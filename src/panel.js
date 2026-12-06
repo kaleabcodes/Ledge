@@ -18,6 +18,7 @@ import {lineAt, lyricsFor} from './lyrics.js';
 import * as spotify from './spotify.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
+import {moveTo, prepare} from './place.js';
 
 const WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
 const spring = t => 1 + 1.9 * (t - 1) ** 3 + 0.9 * (t - 1) ** 2;
@@ -62,6 +63,7 @@ export class Panel {
         const win = this.win = new Gtk.Window({title: 'Ledge panel', decorated: false, resizable: false, app_paintable: true,
             skip_taskbar_hint: true, skip_pager_hint: true, type_hint: Gdk.WindowTypeHint.UTILITY});
         win.set_visual(win.get_screen().get_rgba_visual());
+        prepare(win, {keyboard: true});
         addClass(win, 'qa-window');
         win.set_keep_above(true);
         win.stick();
@@ -113,7 +115,7 @@ export class Panel {
                 this.close();
             return false;
         });
-        win.move(Math.round(onTop ? Math.max(area.x - SHADOW, Math.min(centerX - full / 2, area.x + area.width - full + SHADOW))
+        moveTo(win, Math.round(onTop ? Math.max(area.x - SHADOW, Math.min(centerX - full / 2, area.x + area.width - full + SHADOW))
             : side === 'left' ? area.x : area.x + area.width - full), area.y);
         win.show_all();
         this._show(this.view);

@@ -1,10 +1,11 @@
 import Gdk from 'gi://Gdk?version=3.0';
 import Gtk from 'gi://Gtk?version=3.0';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
 import {currentTheme, draw, edgeMargin, hubSpot, inputRect, liveItemAt, windowSize} from './draw.js';
 import {SIZES, loadConfig, loadState, saveState, watch} from './config.js';
+import {colorScheme} from './desktop.js';
+import {LAYER, moveTo, prepare, rootCoords} from './place.js';
 
 const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
 const easeOut = t => 1 - (1 - t) ** 3;
@@ -21,15 +22,18 @@ export class EdgeTab {
         this.live = this.note = null;
         this._queue = []; // messages waiting for the island
         this.hidden = false;
-        this._desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this._scheme = colorScheme(() => this.win?.queue_draw());
         this.dragging = this.inside = false;
         this.press = null;
         this.hovered = false;
         this.x = this.y = 0;
         this._ticks = {};
 
-        // POPUP = override-redirect: we choose the position, it never takes focus.
-        this.win = new Gtk.Window({type: Gtk.WindowType.POPUP, app_paintable: true, title: 'Ledge'});
+        // On X11, POPUP = override-redirect: we choose the position, it never takes focus.
+        // A layer surface has to start as a normal window.
+        this.win = new Gtk.Window({type: LAYER ? Gtk.WindowType.TOPLEVEL : Gtk.WindowType.POPUP,
+            app_paintable: true, title: 'Ledge', decorated: false});
+        prepare(this.win);
         this.win.set_visual(this.win.get_screen().get_rgba_visual());
         this._resize();
         this.win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
@@ -44,7 +48,7 @@ export class EdgeTab {
         });
         this.win.connect('enter-notify-event', () => this.enter());
         this.win.connect('leave-notify-event', () => this.leave());
-        const coords = ev => [...ev.get_coords().slice(1), ...ev.get_root_coords().slice(1)];
+        const coords = ev => rootCoords(ev, this.x, this.y);
         this.win.connect('button-press-event', (_w, ev) => {
             if (ev.get_event_type() === Gdk.EventType.BUTTON_PRESS && ev.get_button()[1] === 1)
                 this.pressAt(...coords(ev));
@@ -78,7 +82,6 @@ export class EdgeTab {
         this.place();
         this.win.show_all();
         this._updateInput();
-        this._desktop.connect('changed::color-scheme', () => this.win.queue_draw());
         this._monitor = watch(() => this.reload());
         this._scheduleHide();
     }
@@ -184,7 +187,7 @@ export class EdgeTab {
         if (!covered) {
             this._next();
             this._quietUntil = GLib.get_monotonic_time() + 500000; // hover mode: do not reopen at once
-            this.win.move(this.x, this.y);
+            moveTo(this.win, this.x, this.y);
             this._updateInput();
             this._scheduleHide();
         }
@@ -204,7 +207,7 @@ export class EdgeTab {
             return colors.ink < 0.5;
         const {theme} = this.config;
         return theme === 'system'
-            ? this._desktop.get_string('color-scheme') !== 'prefer-dark'
+            ? !this._scheme.dark()
             : theme === 'light';
     }
 
@@ -388,7 +391,7 @@ export class EdgeTab {
     _move(x, y) {
         this.x = Math.round(x);
         this.y = Math.round(y);
-        this.win.move(this.x, this.y);
+        moveTo(this.win, this.x, this.y);
     }
 
     // --- helpers ---

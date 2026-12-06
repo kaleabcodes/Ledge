@@ -2,6 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {APP_ID} from './config.js';
+import {hasSchema, isGnome} from './desktop.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 export const COMMAND = here.startsWith('/usr/') ? 'ledge' : `gjs -m "${here}/main.js"`;
@@ -22,7 +23,11 @@ export function setAutostart(on) {
 const KEYS = 'org.gnome.settings-daemon.plugins.media-keys';
 const PATH = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ledge/';
 const entry = () => new Gio.Settings({schema_id: `${KEYS}.custom-keybinding`, path: PATH});
+// Other desktops keep shortcuts their own way: there Settings shows the command to bind instead.
+export const canSetShortcut = isGnome && hasSchema(KEYS);
 export function getShortcut() {
+    if (!canSetShortcut)
+        return '';
     const list = new Gio.Settings({schema_id: KEYS}).get_strv('custom-keybindings');
     return list.includes(PATH) ? entry().get_string('binding') : '';
 }
@@ -114,8 +119,8 @@ export function moveFromQuickAccess() {
         setAutostart(true);
     }
     const OLD = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/quick-access/';
-    const keys = new Gio.Settings({schema_id: KEYS});
-    if (keys.get_strv('custom-keybindings').includes(OLD)) {
+    const keys = hasSchema(KEYS) ? new Gio.Settings({schema_id: KEYS}) : null;
+    if (keys?.get_strv('custom-keybindings').includes(OLD)) {
         const old = new Gio.Settings({schema_id: `${KEYS}.custom-keybinding`, path: OLD});
         const binding = old.get_string('binding');
         keys.set_strv('custom-keybindings', keys.get_strv('custom-keybindings').filter(p => p !== OLD));

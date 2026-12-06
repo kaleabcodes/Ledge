@@ -1,23 +1,58 @@
-# Runs the tests on every push and pull request, on the oldest Ubuntu Ledge supports.
+# Runs the tests on every push and pull request on Ubuntu (the oldest supported, 25.04),
+# Fedora and Arch, and builds each one's package. Arch also tests the layer shell in a
+# headless Sway.
 name: Test
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # the release workflow builds its packages here
 jobs:
   test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: ubuntu:25.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 25.04
+            image: ubuntu:25.04
+            install: |
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git make gjs \
+                gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 gsettings-desktop-schemas \
+                xvfb xauth dbus dbus-x11 libglib2.0-bin jq python3 procps psmisc dpkg-dev fonts-cantarell
+            build: packaging/build-deb.sh
+          - name: Fedora
+            image: fedora:latest
+            install: |
+              dnf install -y git make rpm-build gjs gtk3 gtk4 libadwaita librsvg2 gsettings-desktop-schemas \
+                /usr/bin/xvfb-run /usr/bin/xauth /usr/bin/dbus-run-session /usr/bin/gdbus /usr/bin/fuser \
+                jq python3 procps-ng abattis-cantarell-fonts
+            build: packaging/build-rpm.sh
+          - name: Arch
+            image: archlinux:latest
+            install: |
+              pacman -Syu --noconfirm --needed git make base-devel gjs gtk3 gtk4 libadwaita librsvg \
+                gsettings-desktop-schemas xorg-server-xvfb xorg-xauth dbus glib2 jq python procps-ng psmisc \
+                cantarell-fonts sway gtk-layer-shell
+              useradd -m builder # makepkg does not run as root
+            build: |
+              chown -R builder .
+              su builder -c packaging/build-arch.sh
     steps:
-      - name: Install GJS, GTK and a virtual screen
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git gjs \
-            gir1.2-gtk-3.0 gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 xvfb xauth dbus dbus-x11 jq python3 \
-            procps psmisc dpkg-dev fonts-cantarell gsettings-desktop-schemas libglib2.0-bin
+      - name: Install the dependencies
+        run: ${{ matrix.install }}
       - uses: actions/checkout@v4
       - name: Run the tests
-        run: tests/run.sh
+        run: |
+          git config --global --add safe.directory "$PWD"
+          tests/run.sh
       - name: Build the package
-        run: packaging/build-deb.sh
+        run: ${{ matrix.build }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*

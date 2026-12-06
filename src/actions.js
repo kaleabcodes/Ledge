@@ -2,6 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {EDITORS, loadConfig} from './config.js';
+import {isGnome} from './desktop.js';
 
 const has = cmd => GLib.find_program_in_path(cmd) !== null;
 
@@ -64,16 +65,29 @@ export function openEditor(dir) {
     spawn([cmd, dir]);
 }
 
+// Terminals in the order they are tried, and how each one runs a command.
+const TERMINALS = {
+    'xdg-terminal-exec': {run: []},
+    ptyxis: {open: ['--new-window'], run: ['--']},
+    'gnome-terminal': {run: ['--']},
+    konsole: {run: ['-e']},
+    kitty: {run: []},
+    alacritty: {run: ['-e']},
+    foot: {run: []},
+    wezterm: {open: ['start'], run: ['--']},
+    'xfce4-terminal': {run: ['-x']},
+    xterm: {run: ['-e']},
+};
+
 // Opens a terminal in `dir`, or running `argv`.
 export function openTerminal(dir, argv = null) {
-    const cmd = ['xdg-terminal-exec', 'ptyxis', 'gnome-terminal'].find(has);
+    const cmd = Object.keys(TERMINALS).find(has);
     if (!cmd)
         throw new Error('No terminal found');
     // Some terminals ignore the working directory they are started in, so cd inside.
     const inner = argv ?? (dir ? ['bash', '-c', 'cd -- "$1" && exec "${SHELL:-bash}"', 'bash', dir] : null);
-    const sep = cmd === 'xdg-terminal-exec' ? [] : ['--'];
-    const open = cmd === 'ptyxis' ? ['--new-window'] : [];
-    spawn(inner ? [cmd, ...open, ...sep, ...inner] : [cmd, ...open]);
+    const {open = [], run} = TERMINALS[cmd];
+    spawn(inner ? [cmd, ...open, ...run, ...inner] : [cmd, ...open]);
 }
 
 // Opens GNOME's own screenshot dialog through the desktop portal.
@@ -120,6 +134,8 @@ const RUN = {
     },
     screenshot,
     darkmode() {
+        if (!isGnome)
+            throw new Error('Switch dark mode in your desktop\'s settings');
         const s = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         s.set_string('color-scheme', s.get_string('color-scheme') === 'prefer-dark' ? 'default' : 'prefer-dark');
         Gio.Settings.sync();

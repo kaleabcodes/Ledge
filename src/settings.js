@@ -10,7 +10,7 @@ import {APP_ID, EDITORS, MAX_ACTIONS, PROVIDERS, SIDES, SIZES, THEMES, TYPES, lo
 import {ICONS, paintIcon} from './icons.js';
 import {DIRECTIONS, PRESETS, rgb, toHex} from './colors.js';
 import * as spotify from './spotify.js';
-import {COMMAND, getAutostart, setAutostart, getShortcut, setShortcut,
+import {COMMAND, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 
 const config = loadConfig();
@@ -405,17 +405,28 @@ flowbox.columns > flowboxchild { padding: 0; }
         config.clipboardKeep, v => { config.clipboardKeep = v; save(); });
     into = look;
     toggle('Start at login', '', getAutostart(), setAutostart);
-    const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: true});
+    const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: canSetShortcut});
     shortcut.add_prefix(new Gtk.Image({icon_name: 'input-keyboard-symbolic'}));
+    if (!canSetShortcut) {
+        // Only GNOME lets an app add a shortcut. Elsewhere: the command to add by hand.
+        const command = `${COMMAND} --toggle`;
+        shortcut.subtitle = `Add it in your desktop's keyboard settings, with the command ${command}`;
+        const copy = new Gtk.Button({icon_name: 'edit-copy-symbolic', tooltip_text: 'Copy command',
+            valign: Gtk.Align.CENTER, css_classes: ['flat']});
+        copy.connect('clicked', () => copy.get_clipboard().set(command));
+        shortcut.add_suffix(copy);
+    }
     const binding = new Gtk.Label({valign: Gtk.Align.CENTER, css_classes: ['shortcut-key']});
-    shortcut.add_suffix(binding);
     const showShortcut = () => {
         const [ok, key, mods] = Gtk.accelerator_parse(getShortcut());
         binding.label = ok && key ? Gtk.accelerator_get_label(key, mods) : 'Set shortcut';
     };
-    shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
-    shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
-    showShortcut();
+    if (canSetShortcut) {
+        shortcut.add_suffix(binding);
+        shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
+        shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
+        showShortcut();
+    }
     shortcutGroup.add(shortcut);
     const editors = EDITORS.filter(cmd => cmd === config.editor || GLib.find_program_in_path(cmd));
     combo('Project editor', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {

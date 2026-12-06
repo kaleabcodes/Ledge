@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ledge
+Comment=Your dev status on the edge of the screen
+Exec=@BIN@ --settings
+Icon=dev.kaleabcodes.Ledge
+Categories=Utility;
+Keywords=AI;limits;Claude;Codex;clipboard;music;ports;
+StartupNotify=false

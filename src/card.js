@@ -6,6 +6,7 @@ import Gtk from 'gi://Gtk?version=3.0';
 import Pango from 'gi://Pango';
 import {CARDS, REFRESH} from './cards.js';
 import {paintIcon} from './icons.js';
+import {moveTo, prepare} from './place.js';
 
 const CARD_W = 340, WIDE = {ports: 420, ai: 420}, MAX_H = 640, SEARCH_FROM = 9;
 
@@ -186,6 +187,7 @@ export class Card {
         const win = this.win = new Gtk.Window({title: action.name, decorated: false, resizable: false,
             skip_taskbar_hint: true, skip_pager_hint: true, type_hint: Gdk.WindowTypeHint.UTILITY});
         win.set_visual(win.get_screen().get_rgba_visual());
+        prepare(win, {keyboard: true});
         addClass(win, 'qa-window');
         win.set_keep_above(true);
         win.stick();
@@ -296,7 +298,7 @@ export class Card {
         const y = this.side === 'top' ? a.y + this.gap : keep(this.centerY - h / 2, a.y + 8, a.y + a.height - h - 8);
         if (x !== this._x || y !== this._y) {
             [this._x, this._y] = [x, y];
-            this.win.move(x, y);
+            moveTo(this.win, x, y);
         }
     }
 

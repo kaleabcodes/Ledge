@@ -5,10 +5,20 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
 
-// Must run before GTK loads. Set here, not via GDK_BACKEND, so that apps we
-// launch do not inherit it.
-Gdk.set_allowed_backends('x11');
+const {placement} = await import('./desktop.js');
+// Must run before GTK loads. Set here, not via GDK_BACKEND, so that apps we launch do not
+// inherit it. GNOME and X11 desktops: X11, through XWayland on Wayland. Desktops with a layer
+// shell (KDE, Hyprland, Sway…): native Wayland.
+Gdk.set_allowed_backends(placement === 'layer' ? 'wayland' : 'x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
+const {layerWorks} = await import('./place.js');
+if (!layerWorks()) { // the typelib is there, the compositor does not offer it: start again on X11
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+    launcher.setenv('LEDGE_BACKEND', 'x11', true);
+    const child = launcher.spawnv(['gjs', '-m', GLib.filename_from_uri(import.meta.url)[0], ...ARGV]);
+    child.wait(null);
+    System.exit(child.get_exit_status());
+}
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');

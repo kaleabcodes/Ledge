@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.kaleabcodes.Ledge</id>
+  <name>Ledge</name>
+  <summary>Your dev status on the edge of the screen</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.kaleabcodes">
+    <name>kaleabcodes</name>
+  </developer>
+  <description>
+    <p>A small island on the edge of your desktop that shows your AI limits, the song that is playing and your clipboard, and opens into a panel when you click it.</p>
+    <ul>
+      <li>Limits and usage for Claude, Codex, Antigravity, Cursor, Copilot and OpenCode</li>
+      <li>Music controls and synced lyrics for any MPRIS player</li>
+      <li>Clipboard history, open ports, projects, Docker and Git</li>
+    </ul>
+    <p>Everything is read from your own computer. Nothing is sent anywhere you did not turn on.</p>
+  </description>
+  <launchable type="desktop-id">dev.kaleabcodes.Ledge.desktop</launchable>
+  <url type="homepage">https://github.com/kaleabcodes/ledge</url>
+  <url type="bugtracker">https://github.com/kaleabcodes/ledge/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/kaleabcodes/ledge/main/docs/images/hero.png</image>
+      <caption>The panel open on the right edge</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.9.0" date="2026-12-06">
+      <description><p>Runs on Fedora, Arch, openSUSE and other distributions, and on KDE, Hyprland, Sway and other Wayland desktops.</p></description>
+    </release>
+    <release version="0.8.1" date="2026-12-06">
+      <description><p>Fixes a crash at start on Ubuntu 25.04.</p></description>
+    </release>
+    <release version="0.8.0" date="2026-12-05">
+      <description><p>Quick Access is now Ledge.</p></description>
+    </release>
+  </releases>
+</component>

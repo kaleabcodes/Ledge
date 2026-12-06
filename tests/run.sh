@@ -31,4 +31,10 @@ run media     tests/media.sh
 run lyrics    gjs -m tests/lyrics.js
 run colors    gjs -m tests/colors.js
 run spotify   env LEDGE_CONFIG_DIR="$tmp/c6" gjs -m tests/spotify.js
+# The layer shell (KDE, Hyprland, Sway…) is tested inside a headless Sway, where it is installed.
+if command -v sway >/dev/null; then
+    run layer env LEDGE_CONFIG_DIR="$tmp/c7" tests/layer.sh
+else
+    echo 'skip  layer (needs sway and gtk-layer-shell)'
+fi
 [ ${#failed[@]} -eq 0 ] && echo "All tests passed." || { echo "Failed: ${failed[*]}"; exit 1; }
