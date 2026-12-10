@@ -9,6 +9,7 @@ import {loadConfig} from '../src/config.js';
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR to an empty directory');
 Gtk.init(null);
+Gtk.Settings.get_default()!.gtk_enable_animations = true;
 const check = (ok, message) => { if (!ok) throw new Error(message); print('ok', message); };
 const wait = () => new Promise<void>(resolve => GLib.timeout_add(0, 40, () => { resolve(); return false; }));
 function widgets(root) {
@@ -25,6 +26,10 @@ const p = new Panel({area: screen, side: 'right', scale: 1, centerX: 1200,
     usageState: () => state, pinned: () => [], togglePin() {}, history, clipboardOn: true,
     onSettings: section => { providerPage = section; }, onClosed() {}});
 const show = id => p._show(p.tabs.find(t => t.id === id));
+const focusEvent = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE) as unknown as Gdk.EventFocus;
+p.win.emit('focus-in-event', focusEvent);
+p.win.emit('focus-out-event', focusEvent);
+check(!p.closing, 'focus loss during opening leaves the panel open');
 CARDS.projects = async () => ({sections: []});
 CARDS.ai = async () => ({blocks: []});
 check(labels().includes('Checking usage…'), 'AI scan has a loading state');
@@ -82,5 +87,12 @@ check(m.tabs.length === 1 && !m.tabs[0].button && !m.closer, 'music controller h
 check(widgets(m.area).some(w => w.label === 'Lame Bora') && m.box.width < 470, 'music controller shows the song, narrower');
 press(m.focusTargets.get('play'));
 check(song.played, 'music controller plays and pauses');
+await new Promise<void>(resolve => GLib.timeout_add(0, 500, () => {
+    resolve();
+    return GLib.SOURCE_REMOVE;
+}));
+m.win.emit('focus-in-event', focusEvent);
+m.win.emit('focus-out-event', focusEvent);
+check(m.closing, 'focus loss after opening closes the panel');
 m.destroy();
 

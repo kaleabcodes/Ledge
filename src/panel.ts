@@ -167,7 +167,7 @@ export class Panel {
         let focused = false;
         win.connect('focus-in-event', () => { focused = true; return false; });
         win.connect('focus-out-event', () => {
-            if (focused && !this.menu)
+            if (focused && !this._tick && !this.menu)
                 this.close();
             return false;
         });
