@@ -47,14 +47,17 @@ function claude(dir) {
 
 function codex(dir) {
     const entries = new Map(), previous = new Map();
-    let limit: {time: number, used: number, resets: number} | null = null;
+    const limits: Record<number, {time: number, used: number, resets: number | null}> = {};
     scan(dir, '"token_count"', (d, file) => {
         const p = d.payload, time = Date.parse(d.timestamp);
         if (p?.type !== 'token_count')
             return;
-        const week = [p.rate_limits?.primary, p.rate_limits?.secondary].find(w => w?.window_minutes === 10080);
-        if (week && time > (limit?.time ?? 0))
-            limit = {time, used: week.used_percent, resets: week.resets_at};
+        for (const window of [p.rate_limits?.primary, p.rate_limits?.secondary]) {
+            const minutes = window?.window_minutes;
+            if ((minutes === 300 || minutes === 10080) && Number.isFinite(window.used_percent) &&
+                time > (limits[minutes]?.time ?? 0))
+                limits[minutes] = {time, used: window.used_percent, resets: window.resets_at ?? null};
+        }
         const u = p.info?.last_token_usage, total = p.info?.total_token_usage?.total_tokens;
         if (!u || previous.get(file) === total)
             return;
@@ -62,7 +65,7 @@ function codex(dir) {
         if (time >= ms[0])
             entries.set(`${time} ${total}`, {time, tokens: u.input_tokens - (u.cached_input_tokens ?? 0) + u.output_tokens});
     }, ['-H']);
-    return {days: perDay(entries.values()), limit};
+    return {days: perDay(entries.values()), limits};
 }
 
 function database(path, query) {

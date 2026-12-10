@@ -246,10 +246,11 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath): R
     } catch {
     }
     const win = w => w && {used: w.used_percentage, resets: w.resets_at};
-    const x = usage?.codex?.limit;
+    const codex = usage?.codex?.limits;
     return {
         claude: [make('5 hours', win(c.five_hour), c.saved), make('Week', win(c.seven_day), c.saved)].filter(l => l !== null),
-        codex: [make('Week', x, x?.time / 1000)].filter(l => l !== null),
+        codex: [make('5 hours', codex?.[300], codex?.[300]?.time / 1000),
+            make('Week', codex?.[10080], codex?.[10080]?.time / 1000)].filter(l => l !== null),
         ...Object.fromEntries(['antigravity', 'cursor'].map(k =>
             [k, (usage?.[k]?.limits ?? []).map(l => make(l.title, l)).filter(l => l !== null)])),
     };

@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 import System from 'system';
-import {newWarnings} from '../src/cards.js';
+import {newWarnings, planLimits} from '../src/cards.js';
 import {getClaudeLimits, refreshClaudeScript, setClaudeLimits} from '../src/system.js';
 let failed = 0;
 const check = (name, ok) => { print(ok ? 'ok  ' : 'FAIL', name); if (!ok) failed++; };
@@ -17,6 +17,25 @@ check('warns at 90', newWarnings(at(93), warned).length === 1);
 check('warns at 100', newWarnings(at(100), warned)[0]?.title === 'Claude: 0% left');
 check('new window warns again', newWarnings(at(81, 2e6), warned).length === 1);
 check('a reset window is quiet', newWarnings(at(95, null), {}).length === 0);
+
+const sampledAt = Date.now(), resets = Math.floor(sampledAt / 1000) + 3600;
+const quota = (window_minutes, used_percent) => ({window_minutes, used_percent, resets_at: resets});
+const event = (offset, primary, secondary = null) => JSON.stringify({
+    timestamp: new Date(sampledAt + offset).toISOString(),
+    payload: {type: 'token_count', rate_limits: {primary, secondary}},
+});
+GLib.file_set_contents(`${dir}/codex.jsonl`, [
+    event(-1000, quota(10080, 72), quota(300, 25)),
+    event(0, quota(300, 31)),
+    event(-2000, quota(300, 12)),
+].join('\n') + '\n');
+const usageScript = GLib.build_filenamev([GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), '../src/usage.js']);
+const [, usageOut] = GLib.spawn_sync(null, ['gjs', '-m', usageScript, JSON.stringify({codex: dir})],
+    null, GLib.SpawnFlags.SEARCH_PATH, null);
+const {codex} = planLimits(JSON.parse(new TextDecoder().decode(usageOut)), sampledAt / 1000);
+check('Codex reads both quota windows independently of log order or slot', codex.length === 2 &&
+    codex[0].title === '5 hours' && codex[0].used === 31 && codex[0].resets === resets &&
+    codex[1].title === 'Week' && codex[1].used === 72);
 
 const original = {theme: 'dark', statusLine: {type: 'command', command: 'echo "old $HOME"', padding: 1}, x: [1]};
 write(original);

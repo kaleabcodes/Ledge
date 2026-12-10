@@ -624,7 +624,7 @@ switch:checked > slider { background: ${paper}; }
     colorGroup.add(musicRow);
 
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
-    const about = {claude: 'Limits (see below) and tokens', codex: 'Weekly limit and tokens, from its logs',
+    const about = {claude: 'Limits (see below) and tokens', codex: '5-hour and weekly limits, plus tokens, from its logs',
         antigravity: 'Limits, from its own agy /usage command every 15 minutes', copilot: 'Tokens, from the Copilot CLI',
         cursor: 'Monthly limit. Sends your Cursor login token to Cursor’s own server',
         opencode: 'Tokens, from its database'};

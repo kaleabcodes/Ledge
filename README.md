@@ -107,7 +107,7 @@ Bind `ledge --toggle` to a key under **Settings › Behavior** to open the panel
 | Tool | Shows | Read from |
 |---|---|---|
 | Claude | 5-hour and weekly limit, tokens | Claude Code's status line (see below) and local logs |
-| Codex | Weekly limit, tokens | Local logs |
+| Codex | 5-hour and weekly limits, tokens | Local logs |
 | Antigravity | Limits | Its own `agy -p /usage` command, at most every 15 minutes. It uses no quota |
 | Cursor | Monthly limit | Cursor's server, with the login token of the Cursor app or CLI. Off until you switch it on |
 | Copilot CLI, OpenCode | Tokens | Their local databases, opened read-only |
