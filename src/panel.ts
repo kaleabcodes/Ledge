@@ -21,7 +21,6 @@ import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
 
 const WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
-const spring = t => 1 + 1.9 * (t - 1) ** 3 + 0.9 * (t - 1) ** 2;
 const easeOut = t => 1 - (1 - t) ** 3;
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
 
@@ -115,7 +114,9 @@ export class Panel {
         const onTop = side === 'top', width = Math.min(only ? MUSIC_WIDTH : WIDTH, area.width - 2 * PANEL_SHOULDER - 16);
         const full = width + (onTop ? 2 * (PANEL_SHOULDER + SHADOW) : SIDE_SHADOW), height = onTop ? HEIGHT : area.height;
         const left = onTop ? PANEL_SHOULDER + SHADOW : side === 'left' ? 0 : SIDE_SHADOW;
-        this.box = {left, width, full, height, from: onTop ? full / 2 : centerY - area.y};
+        const x = Math.round(onTop ? Math.max(area.x - SHADOW, Math.min(centerX - full / 2, area.x + area.width - full + SHADOW))
+            : side === 'left' ? area.x : area.x + area.width - full);
+        this.box = {left, width, full, height, from: onTop ? centerX - x : centerY - area.y};
         this.top = 0;
         const win = this.win = new Gtk.Window({title: 'Ledge panel', decorated: false, resizable: false, app_paintable: true,
             skip_taskbar_hint: true, skip_pager_hint: true, type_hint: Gdk.WindowTypeHint.UTILITY});
@@ -171,26 +172,32 @@ export class Panel {
                 this.close();
             return false;
         });
-        moveTo(win, Math.round(onTop ? Math.max(area.x - SHADOW, Math.min(centerX - full / 2, area.x + area.width - full + SHADOW))
-            : side === 'left' ? area.x : area.x + area.width - full), area.y);
+        moveTo(win, x, area.y);
         win.show_all();
         this._show(this.view);
         win.present_with_time(Gtk.get_current_event_time());
-        this._animate(1, 400, spring);
+        this._animate(1, 300);
+    }
+
+    toggle() {
+        if (!this.closing)
+            return this.close();
+        this.closing = false;
+        this._animate(1, 300);
     }
 
     close() {
         if (!this.win || this.closing)
             return;
         this.closing = true;
-        this._animate(0, 190, easeOut, () => this.destroy());
+        this._animate(0, 220, () => this.destroy());
     }
 
     destroy() {
         if (!this.win)
             return;
         if (this._tick)
-            GLib.source_remove(this._tick);
+            this.win.remove_tick_callback(this._tick);
         this._tick = 0;
         if (this._grow)
             GLib.source_remove(this._grow);
@@ -205,23 +212,29 @@ export class Panel {
         this.onClosed();
     }
 
-    _animate(to, ms, ease, done = () => {}) {
+    _animate(to, ms, done = () => {}) {
+        const win = this.win;
+        if (!win)
+            return;
         if (this._tick)
-            GLib.source_remove(this._tick);
+            win.remove_tick_callback(this._tick);
         this._tick = 0;
-        const from = this.t, start = GLib.get_monotonic_time();
+        const from = this.t, duration = Math.max(70, ms * Math.abs(to - from)) * 1000;
         const step = p => {
-            this.t = p < 1 ? from + (to - from) * ease(p) : to;
-            this.content.opacity = Math.max(0, Math.min(1, this.t * 3 - 2));
-            this.win?.queue_draw();
+            this.t = from + (to - from) * p * p * (3 - 2 * p);
+            this.content.opacity = Math.max(0, Math.min(1, (this.t - 0.48) / 0.44));
+            win.queue_draw();
         };
-        if (!Gtk.Settings.get_default()!.gtk_enable_animations) {
+        if (from === to || !Gtk.Settings.get_default()!.gtk_enable_animations) {
             step(1);
             done();
             return;
         }
-        this._tick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
-            const p = Math.min(1, (GLib.get_monotonic_time() - start) / 1000 / ms);
+        let start: number | undefined;
+        this._tick = win.add_tick_callback((_widget, clock) => {
+            const now = clock.get_frame_time();
+            start ??= now;
+            const p = Math.min(1, (now - start) / duration);
             step(p);
             if (p < 1)
                 return GLib.SOURCE_CONTINUE;

@@ -7,7 +7,7 @@ let failed = 0;
 const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };
 
 check('defaults to the greys', chosenTheme(cleanColors()) === null && cleanColors({preset: 'nope'}).preset === 'grey');
-check('glass is opt-in', !cleanColors().glass && cleanColors({glass: true}).glass && !cleanColors({glass: 'true'}).glass);
+check('legacy glass settings are ignored', !Object.hasOwn(cleanColors({glass: true}), 'glass'));
 check('bad custom colours are dropped', JSON.stringify(cleanColors({custom: ['red', '#00ff00']}).custom) === '["#00ff00"]');
 check('hex round trip', toHex(rgb('#1d4e89')) === '#1d4e89');
 check('light text on dark colours', inkOn([rgb('#1e3a5f')]) > 0.5);

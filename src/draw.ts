@@ -68,44 +68,20 @@ const grey = (cr, v, a) => cr.setSourceRGBA(v, v, v, a);
 type RGB = [number, number, number];
 export type Theme = {surface: number; line: number; ink: number; fill?: RGB[]; angle?: number};
 let custom: Theme | null = null;
-let glass = false;
-export function setTheme(t, glassEffect = false) {
+export function setTheme(t) {
     custom = t ? {line: 1, ...t} : null;
-    glass = glassEffect;
 }
 const themeFor = (light): Theme => custom ?? (light ? LIGHT : DARK);
 export const currentTheme = () => custom;
 const circle = (cr, x, y, r) => { cr.newSubPath(); cr.arc(x, y, r, 0, 2 * Math.PI); };
 
-function surface(cr, theme: Theme, alpha, path, glassOpacity = 0.87) {
+function surface(cr, theme: Theme, alpha, path) {
     for (let g = SHADOW - 2; g > 0; g -= 2) {
         path(g);
         grey(cr, 0, 0.022 * alpha);
         cr.fill();
     }
     path(0);
-    if (glass) {
-        const [, y1, , y2] = cr.fillExtents();
-        const fill = theme.fill ?? [[theme.surface, theme.surface, theme.surface]];
-        const gradient = new Cairo.LinearGradient(0, y1, 0, y2);
-        const light = theme.ink < 0.5;
-        const [r, g, b] = fill[0].map(c => lerp(c, 1, light ? 0.36 : 0.17));
-        gradient.addColorStopRGBA(0, r, g, b, glassOpacity * alpha);
-        gradient.addColorStopRGBA(0.22, ...fill[0], glassOpacity * alpha);
-        gradient.addColorStopRGBA(1, ...fill[fill.length - 1], glassOpacity * alpha);
-        cr.setSource(gradient);
-        cr.fill();
-
-        path(-0.5);
-        const rim = new Cairo.LinearGradient(0, y1, 0, y2);
-        rim.addColorStopRGBA(0, 1, 1, 1, 0.44 * alpha);
-        rim.addColorStopRGBA(0.42, 1, 1, 1, 0.12 * alpha);
-        rim.addColorStopRGBA(1, 1, 1, 1, 0.32 * alpha);
-        cr.setSource(rim);
-        cr.setLineWidth(1);
-        cr.stroke();
-        return;
-    }
     if (theme.fill) {
         const [x1, y1, x2, y2] = cr.fillExtents(), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
         const a = (theme.angle ?? 0) * Math.PI / 180, half = (Math.abs(Math.cos(a)) * (x2 - x1) + Math.abs(Math.sin(a)) * (y2 - y1)) / 2;
@@ -256,8 +232,38 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
         toEdge(cr, side, lerp(from, centre, t), edge);
         islandPath(cr, shape, g);
         cr.restore();
-    }, lerp(0.87, 0.97, clamp01(t)));
+    });
+    if (t < 0.38) {
+        cr.save();
+        const anchor = lerp(from, centre, t);
+        if (side === 'top')
+            cr.translate(anchor - CY * scale, 0);
+        else
+            cr.translate(side === 'right' ? edge - W * scale : 0, anchor - CY * scale);
+        cr.scale(scale, scale);
+        drawIdle(cr, side, items, closedShape(side, items)[0], themeFor(light), 1 - t / 0.38);
+        cr.restore();
+    }
     cr.restore();
+}
+
+function drawIdle(cr, side, live, depth, theme, opacity) {
+    const [x, cy] = toWindow(side, W - depth / 2, CY);
+    if (live && side === 'top') {
+        liveRow(cr, live, x, cy, theme, opacity);
+    } else if (live) {
+        live.forEach((item, i) => {
+            const y = CY - 9 + (i - (live.length - 1) / 2) * STEP;
+            liveIcon(cr, item, x, y, 14, 14, 18, theme, opacity);
+            const str = fit(cr, item.text, 12, true, SIDE_SHAPES.closed[0] - 6);
+            const e = text(cr, str, 12, true);
+            grey(cr, theme.ink, opacity);
+            cr.moveTo(x - e.xAdvance / 2, y + 28);
+            cr.showText(str);
+        });
+    } else {
+        paintIcon(cr, 'zap', x, cy, 23, [theme.ink, theme.ink, theme.ink], opacity);
+    }
 }
 
 export function draw(cr, s) {
@@ -266,7 +272,6 @@ export function draw(cr, s) {
     cr.setOperator(2);
     const theme = themeFor(s.light);
     const left = s.side === 'left', onTop = s.side === 'top';
-    const at = (x, y) => toWindow(s.side, x, y);
     const shape = islandShape(s), ink = [theme.ink, theme.ink, theme.ink];
 
     if (s.dragging) {
@@ -301,24 +306,8 @@ export function draw(cr, s) {
 
     const message = s.message ?? 0;
     const idle = (1 - (s.hide ?? 0)) * clamp01(1 - message * 3);
-    if (idle > 0) {
-        const [x, cy] = at(W - shape[0] / 2, CY);
-        if (s.live && onTop) {
-            liveRow(cr, s.live, x, cy, theme, idle);
-        } else if (s.live) {
-            s.live.forEach((item, i) => {
-                const y = CY - 9 + (i - (s.live.length - 1) / 2) * STEP;
-                liveIcon(cr, item, x, y, 14, 14, 18, theme, idle);
-                const str = fit(cr, item.text, 12, true, SIDE_SHAPES.closed[0] - 6);
-                const e = text(cr, str, 12, true);
-                grey(cr, theme.ink, idle);
-                cr.moveTo(x - e.xAdvance / 2, y + 28);
-                cr.showText(str);
-            });
-        } else {
-            paintIcon(cr, 'zap', x, cy, 23, ink, idle);
-        }
-    }
+    if (idle > 0)
+        drawIdle(cr, s.side, s.live, shape[0], theme, idle);
     const said = clamp01(message * 2 - 1);
     if (said > 0 && s.note) {
         const x = onTop ? CY - shape[1] / 2 : left ? 0 : W - shape[0], mid = onTop ? shape[0] / 2 : CY;

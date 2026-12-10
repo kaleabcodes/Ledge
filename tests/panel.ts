@@ -11,7 +11,7 @@ if (!GLib.getenv('LEDGE_CONFIG_DIR'))
 Gtk.init(null);
 Gtk.Settings.get_default()!.gtk_enable_animations = true;
 const check = (ok, message) => { if (!ok) throw new Error(message); print('ok', message); };
-const wait = () => new Promise<void>(resolve => GLib.timeout_add(0, 40, () => { resolve(); return false; }));
+const wait = (ms = 40) => new Promise<void>(resolve => GLib.timeout_add(0, ms, () => { resolve(); return false; }));
 function widgets(root) {
     return [root, ...(root.get_children?.() ?? []).flatMap(widgets)];
 }
@@ -87,12 +87,18 @@ check(m.tabs.length === 1 && !m.tabs[0].button && !m.closer, 'music controller h
 check(widgets(m.area).some(w => w.label === 'Lame Bora') && m.box.width < 470, 'music controller shows the song, narrower');
 press(m.focusTargets.get('play'));
 check(song.played, 'music controller plays and pauses');
-await new Promise<void>(resolve => GLib.timeout_add(0, 500, () => {
-    resolve();
-    return GLib.SOURCE_REMOVE;
-}));
+await wait(500);
 m.win.emit('focus-in-event', focusEvent);
 m.win.emit('focus-out-event', focusEvent);
 check(m.closing, 'focus loss after opening closes the panel');
-m.destroy();
+await wait(100);
+const closingAt = m.t;
+check(closingAt > 0 && closingAt < 1, 'close is still in progress');
+m.toggle();
+check(!m.closing && m.t === closingAt, 'reopen starts at the current animation position');
+await wait(500);
+check(m.win && m.t === 1 && m.content.opacity === 1, 'reversed animation fully reopens');
+Gtk.Settings.get_default()!.gtk_enable_animations = false;
+m.close();
+check(!m.win, 'disabled animations close immediately');
 

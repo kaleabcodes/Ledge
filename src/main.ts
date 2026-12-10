@@ -86,12 +86,11 @@ function applyColors() {
     const p = media?.current, cover = p?.status === 'Playing' ? media.cover(p) : null;
     const t = tab.config.colors.music && cover && musicOn() ? coverTheme(cover) : null;
     const next = t ?? chosenTheme(tab.config.colors);
-    const glass = tab.config.colors.glass;
-    const key = JSON.stringify([next, glass]);
+    const key = JSON.stringify(next);
     if (key === colorKey)
         return;
     colorKey = key;
-    setTheme(next, glass);
+    setTheme(next);
     tab.win?.queue_draw();
     panel?.win?.queue_draw();
 }
@@ -138,7 +137,7 @@ const clipboardOn = () => tab.config.clipboard;
 const history = new ClipboardHistory({enabled: clipboardOn, keep: () => tab?.config.clipboardKeep ?? true, onChange: () => panel?.refresh()});
 function togglePanel(item: LiveItem | null = null) {
     if (panel) {
-        panel.close();
+        panel.toggle();
         return;
     }
     card?.close();

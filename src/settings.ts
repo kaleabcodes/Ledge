@@ -414,7 +414,7 @@ switch:checked > slider { background: ${paper}; }
         cr.scale(scale, scale);
         cr.translate(-x, -y);
         cr.pushGroup();
-        setTheme(chosenTheme(config.colors), config.colors.glass);
+        setTheme(chosenTheme(config.colors));
         draw(cr, {side, light: !style.dark});
         cr.popGroupToSource();
         cr.paint();
@@ -524,9 +524,6 @@ switch:checked > slider { background: ${paper}; }
 
     const colorGroup = new Adw.PreferencesGroup({title: 'Colors', description: 'Text and icons switch to dark or light to stay readable'});
     const colors = config.colors;
-    const glassRow = new Adw.SwitchRow({title: 'Glass', subtitle: 'Translucent surfaces on the island and panel', active: colors.glass});
-    glassRow.connect('notify::active', () => { colors.glass = glassRow.active; islandPreview.queue_draw(); save(); });
-    colorGroup.add(glassRow);
     const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 11, min_children_per_line: 6,
         column_spacing: 0, row_spacing: 4, homogeneous: true, css_classes: ['swatches']});
     const swatch = (id, name, paint) => {
