@@ -86,12 +86,14 @@ function applyColors() {
     const p = media?.current, cover = p?.status === 'Playing' ? media.cover(p) : null;
     const t = tab.config.colors.music && cover && musicOn() ? coverTheme(cover) : null;
     const next = t ?? chosenTheme(tab.config.colors);
-    const key = JSON.stringify(next);
+    const glass = tab.config.colors.glass;
+    const key = JSON.stringify([next, glass]);
     if (key === colorKey)
         return;
     colorKey = key;
-    setTheme(next);
+    setTheme(next, glass);
     tab.win?.queue_draw();
+    panel?.win?.queue_draw();
 }
 
 function announceSong(p) {

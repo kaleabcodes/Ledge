@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import Cairo from 'cairo';
 import {currentTheme, draw, edgeMargin, hubSpot, inputRect, liveItemAt, windowSize} from './draw.js';
 import type Gio from 'gi://Gio';
-import {SIZES, loadConfig, loadState, saveState, watch} from './config.js';
+import {islandScale, loadConfig, loadState, saveState, watch} from './config.js';
 import type {Config, LiveItem, Note} from './config.js';
 import {colorScheme} from './desktop.js';
 import {LAYER, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
@@ -176,7 +176,7 @@ export class EdgeTab {
     }
 
     get k() {
-        return SIZES[this.config.size];
+        return islandScale(this.config, this._lastArea);
     }
 
     _winSize() {
@@ -372,8 +372,8 @@ export class EdgeTab {
         if (this.dragging)
             return;
         this._stop('move');
-        this._resize();
         this._lastArea = this._area();
+        this._resize();
         this._move(...this._target(this._lastArea));
         this._placed = true;
         if (this.win.get_realized())
@@ -385,6 +385,7 @@ export class EdgeTab {
         const [hx, hy] = this._hub();
         const distance = {left: rx - a.x, right: a.x + a.width - rx, top: ry - a.y};
         this.side = Object.keys(distance).reduce((best, s) => distance[s] < distance[best] ? s : best);
+        this._lastArea = a;
         const m = edgeMargin(this.side) * this.k;
         this.rel = this.side === 'top'
             ? clamp((hx - a.x - m) / (a.width - 2 * m), 0, 1)

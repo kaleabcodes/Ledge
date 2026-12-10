@@ -6,7 +6,7 @@ Gdk.set_allowed_backends('x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('../src/tab.js');
 const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../src/draw.js');
-const {loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
+const {islandScale, loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
 Gtk.init(null);
@@ -36,7 +36,13 @@ for (const side of ['left', 'right', 'top']) {
 
 (async () => {
     check('opens on click by default', loadConfig().openOn === 'click');
+    const automatic = loadConfig();
+    check('automatic sizing shrinks on a smaller logical display', automatic.size === 'automatic' &&
+        islandScale(automatic, {width: 1024, height: 600}) < islandScale(automatic, {width: 1920, height: 1080}));
     saveConfig({size: 'small', openOn: 'hover', actions: all});
+    const legacy = loadConfig();
+    check('legacy Small keeps its scale in Custom mode', legacy.size === 'custom' && legacy.sizePercent === 83 &&
+        islandScale(legacy, {width: 1024, height: 600}) === 1);
     let opened = 0;
     const t = new EdgeTab({onOpen: () => opened++, onSettings() {}});
     await wait(400);

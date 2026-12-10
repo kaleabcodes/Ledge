@@ -68,20 +68,44 @@ const grey = (cr, v, a) => cr.setSourceRGBA(v, v, v, a);
 type RGB = [number, number, number];
 export type Theme = {surface: number; line: number; ink: number; fill?: RGB[]; angle?: number};
 let custom: Theme | null = null;
-export function setTheme(t) {
+let glass = false;
+export function setTheme(t, glassEffect = false) {
     custom = t ? {line: 1, ...t} : null;
+    glass = glassEffect;
 }
 const themeFor = (light): Theme => custom ?? (light ? LIGHT : DARK);
 export const currentTheme = () => custom;
 const circle = (cr, x, y, r) => { cr.newSubPath(); cr.arc(x, y, r, 0, 2 * Math.PI); };
 
-function surface(cr, theme: Theme, alpha, path) {
+function surface(cr, theme: Theme, alpha, path, glassOpacity = 0.87) {
     for (let g = SHADOW - 2; g > 0; g -= 2) {
         path(g);
         grey(cr, 0, 0.022 * alpha);
         cr.fill();
     }
     path(0);
+    if (glass) {
+        const [, y1, , y2] = cr.fillExtents();
+        const fill = theme.fill ?? [[theme.surface, theme.surface, theme.surface]];
+        const gradient = new Cairo.LinearGradient(0, y1, 0, y2);
+        const light = theme.ink < 0.5;
+        const [r, g, b] = fill[0].map(c => lerp(c, 1, light ? 0.36 : 0.17));
+        gradient.addColorStopRGBA(0, r, g, b, glassOpacity * alpha);
+        gradient.addColorStopRGBA(0.22, ...fill[0], glassOpacity * alpha);
+        gradient.addColorStopRGBA(1, ...fill[fill.length - 1], glassOpacity * alpha);
+        cr.setSource(gradient);
+        cr.fill();
+
+        path(-0.5);
+        const rim = new Cairo.LinearGradient(0, y1, 0, y2);
+        rim.addColorStopRGBA(0, 1, 1, 1, 0.44 * alpha);
+        rim.addColorStopRGBA(0.42, 1, 1, 1, 0.12 * alpha);
+        rim.addColorStopRGBA(1, 1, 1, 1, 0.32 * alpha);
+        cr.setSource(rim);
+        cr.setLineWidth(1);
+        cr.stroke();
+        return;
+    }
     if (theme.fill) {
         const [x1, y1, x2, y2] = cr.fillExtents(), cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
         const a = (theme.angle ?? 0) * Math.PI / 180, half = (Math.abs(Math.cos(a)) * (x2 - x1) + Math.abs(Math.sin(a)) * (y2 - y1)) / 2;
@@ -232,7 +256,7 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
         toEdge(cr, side, lerp(from, centre, t), edge);
         islandPath(cr, shape, g);
         cr.restore();
-    });
+    }, lerp(0.87, 0.97, clamp01(t)));
     cr.restore();
 }
 

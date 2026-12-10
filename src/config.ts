@@ -53,7 +53,14 @@ export const EDITORS = ['code', 'cursor', 'codium', 'zed', 'subl', 'webstorm', '
 
 export const MAX_PINS = 4;
 
-export const SIZES = {small: 1, medium: 1.2, large: 1.4};
+const SIZES = {small: 1, medium: 1.2, large: 1.4};
+export const MIN_SIZE_PERCENT = 70, MAX_SIZE_PERCENT = 150;
+export function islandScale(config: Pick<Config, 'size' | 'sizePercent'>, area?: {width: number, height: number}) {
+    if (config.size === 'custom')
+        return config.sizePercent === 83 ? SIZES.small
+            : config.sizePercent === 117 ? SIZES.large : SIZES.medium * config.sizePercent / 100;
+    return SIZES.medium * (area ? Math.max(0.75, Math.min(1, area.width / 1200, area.height / 820)) : 1);
+}
 export const SIDES = ['left', 'right', 'top'];
 export const THEMES = ['system', 'dark', 'light'];
 
@@ -127,6 +134,7 @@ function write(name, data) {
 
 export function loadConfig() {
     const c = read('config.json');
+    const legacy = Object.hasOwn(SIZES, c.size) ? SIZES[c.size] : null;
     return {
         editor: EDITORS.includes(c.editor) ? c.editor : '',
         openOn: c.openOn === 'hover' ? 'hover' : 'click',
@@ -138,7 +146,10 @@ export function loadConfig() {
         warnings: c.warnings !== false,
         songMessage: c.songMessage !== false,
         lyrics: c.lyrics !== false,
-        size: Object.hasOwn(SIZES, c.size) ? c.size : 'medium',
+        size: c.size === 'custom' || legacy ? 'custom' : 'automatic',
+        sizePercent: Number.isFinite(c.sizePercent)
+            ? Math.max(MIN_SIZE_PERCENT, Math.min(MAX_SIZE_PERCENT, Math.round(c.sizePercent)))
+            : legacy ? Math.round(100 * legacy / SIZES.medium) : 100,
         theme: THEMES.includes(c.theme) ? c.theme : 'system',
         colors: cleanColors(c.colors),
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),

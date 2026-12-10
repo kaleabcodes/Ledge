@@ -29,6 +29,7 @@ export function cleanColors(c: Record<string, any> = {}) {
         gradient: c.gradient === true,
         direction: Object.hasOwn(DIRECTIONS, c.direction) ? c.direction : 'across',
         music: c.music === true,
+        glass: c.glass === true,
     };
 }
 
