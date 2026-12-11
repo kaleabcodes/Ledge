@@ -20,24 +20,33 @@ function check(ok: unknown, message: string): asserts ok {
     print('ok', message);
 }
 const run = Adw.Application.prototype.run;
-let complete = false;
+let failure: unknown = new Error('Settings exited before running the checks');
 Adw.Application.prototype.run = function (argv) {
     this.connect_after('activate', () => {
         GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             try {
-                const stack = [...widgets(this.active_window)].find(w => w instanceof Gtk.Stack && w.get_child_by_name('about')) as Gtk.Stack;
-                check(stack?.visible_child_name === 'about', 'the Settings command line opens the requested section');
+                const window = this.active_window;
+                check(window instanceof Adw.ApplicationWindow, 'Settings opens a window');
+                const stack = [...widgets(window)].find(w => w instanceof Gtk.Stack && w.get_child_by_name('about')) as Gtk.Stack;
+                check(stack, 'Settings contains the section stack');
+                check(stack.visible_child_name === 'about',
+                    `the Settings command line opens About (selected ${stack.visible_child_name})`);
                 const showAgain = [...widgets(stack.visible_child)].find(w => w instanceof Gtk.Button && w.label === 'Show again');
-                check(showAgain instanceof Gtk.Button && welcomed(), 'About offers to show the dismissed welcome again');
+                check(showAgain instanceof Gtk.Button, 'About offers to show the dismissed welcome again');
+                check(welcomed(), 'the welcome marker exists before clicking Show again');
                 showAgain.emit('clicked');
-                check(!welcomed() && !showAgain.sensitive, 'Show again clears the welcome marker');
-                const face = [...widgets(stack.get_child_by_name('appearance'))].find(w => w instanceof Adw.SwitchRow && w.title === 'Face when idle');
-                check(face instanceof Adw.SwitchRow && face.active, 'the Face when idle switch starts on');
+                check(!welcomed(), 'Show again clears the welcome marker');
+                check(!showAgain.sensitive, 'Show again becomes insensitive after the click');
+                const appearance = stack.get_child_by_name('appearance');
+                check(appearance, 'Settings contains the Appearance section');
+                const face = [...widgets(appearance)].find(w => w instanceof Adw.SwitchRow && w.title === 'Face when idle');
+                check(face instanceof Adw.SwitchRow, 'Appearance contains the Face when idle switch');
+                check(face.active, 'the Face when idle switch starts on');
                 face.active = false;
                 check(loadConfig().face === false, 'the Face when idle switch saves its new value');
-                complete = true;
+                failure = null;
             } catch (error) {
-                logError(error);
+                failure = error;
             } finally {
                 this.quit();
             }
@@ -47,5 +56,7 @@ Adw.Application.prototype.run = function (argv) {
     return run.call(this, [...argv, 'about']);
 };
 await import('../src/settings.js');
-if (!complete)
-    throw new Error('Settings checks did not complete');
+if (failure !== null) {
+    printerr('FAIL Settings:', failure instanceof Error ? failure.message : String(failure));
+    throw failure;
+}

@@ -19,10 +19,12 @@ failed=()
 run() {
     local name=$1; shift
     # A suite that hangs fails after 3 minutes instead of stopping the whole run.
-    if timeout 180 "$@" >"$tmp/out" 2>&1 && ! grep -q '^FAIL' "$tmp/out"; then
+    local status=0
+    timeout 180 "$@" >"$tmp/out" 2>&1 || status=$?
+    if [ "$status" -eq 0 ] && ! grep -q '^FAIL' "$tmp/out"; then
         printf 'pass  %s\n' "$name"
     else
-        printf 'FAIL  %s\n' "$name"; sed 's/^/      /' "$tmp/out" | grep -vE '^\s+ok ' | tail -20
+        printf 'FAIL  %s (exit status %s)\n' "$name" "$status"; sed 's/^/      /' "$tmp/out" | grep -vE '^\s+ok ' | tail -20
         failed+=("$name")
     fi
 }
@@ -30,7 +32,7 @@ run smoke     env LEDGE_CONFIG_DIR="$tmp/c1" "${VSCREEN[@]}" gjs -m build/tests/
 run config    env LEDGE_CONFIG_DIR="$tmp/config" gjs -m build/tests/config.js
 run cards     env LEDGE_CONFIG_DIR="$tmp/c2" gjs -m build/tests/cards.js
 run panel     env LEDGE_CONFIG_DIR="$tmp/c3" "${VSCREEN[@]}" gjs -m build/tests/panel.js
-run settings  env LEDGE_CONFIG_DIR="$tmp/settings" "${VSCREEN[@]}" dbus-run-session -- gjs -m build/tests/settings.js
+run settings  env LEDGE_CONFIG_DIR="$tmp/settings" GSK_RENDERER=cairo GDK_DISABLE=gl "${VSCREEN[@]}" dbus-run-session -- gjs -m build/tests/settings.js
 run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a -s "-screen 0 1280x1024x24" sh -x tests/cli.sh; else sh -x tests/cli.sh; fi'
 run clipboard env LEDGE_CONFIG_DIR="$tmp/c5" gjs -m build/tests/clipboard.js
 run limits    tests/limits.sh

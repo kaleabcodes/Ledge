@@ -141,10 +141,14 @@ function clickSeek() {
     const target = seekBox();
     const width = target.get_allocated_width();
     check(width > 4, 'the seek target has an allocated width');
-    const event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS) as Gdk.Event & {button: Gdk.EventButton};
-    event.button.x = width / 4;
-    event.button.button = 1;
-    target.emit('button-press-event', event as unknown as Gdk.EventButton);
+    const event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS);
+    const getCoords = Gdk.Event.prototype.get_coords;
+    Gdk.Event.prototype.get_coords = () => [true, width / 4, 0];
+    try {
+        target.emit('button-press-event', event as unknown as Gdk.EventButton);
+    } finally {
+        Gdk.Event.prototype.get_coords = getCoords;
+    }
 }
 clickSeek();
 check(seeks.length === 1 && seeks[0].at === song.meta.length / 4 && seeks[0].player === song,
