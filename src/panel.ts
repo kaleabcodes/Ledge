@@ -7,12 +7,13 @@ import Pango from 'gi://Pango';
 import Cairo from 'cairo';
 import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
-import {CARDS} from './cards.js';
-import {MAX_PINS} from './config.js';
-import {drawCover, drawPanel, PANEL_SHOULDER} from './draw.js';
+import {CARDS, glance} from './cards.js';
+import {MAX_PINS, setWelcomed, welcomed} from './config.js';
+import {drawCover, drawFace, drawPanel, PANEL_SHOULDER} from './draw.js';
+import {getShortcut} from './system.js';
+import {coverTheme} from './colors.js';
 import {clock} from './media.js';
 import {lineAt, lyricsFor} from './lyrics.js';
-import * as spotify from './spotify.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
 import {gdkEvent, moveTo, prepare} from './place.js';
@@ -20,7 +21,7 @@ import type {Action} from './config.js';
 import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
 
-const WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
+const WIDTH = 600, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
 const FOCUS_GRACE_US = 800000;
 const easeOut = t => 1 - (1 - t) ** 3;
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
@@ -31,8 +32,48 @@ function ago(time) {
 }
 
 const isCard = a => Object.hasOwn(CARDS, a.type);
+const thumbs = new WeakMap<object, GdkPixbuf.Pixbuf | null>();
+function imageOf(item): GdkPixbuf.Pixbuf | null {
+    if (item.type === 'image')
+        return item.image ?? null;
+    const path = item.type === 'files' && item.files?.length === 1 ? pathOf(item.files[0]) : null;
+    if (!/\.(png|jpe?g|webp)$/i.test(path ?? ''))
+        return null;
+    if (!thumbs.has(item)) {
+        let pic: GdkPixbuf.Pixbuf | null = null;
+        try {
+            pic = GdkPixbuf.Pixbuf.new_from_file_at_size(path!, 240, 240);
+        } catch {
+        }
+        thumbs.set(item, pic);
+    }
+    return thumbs.get(item) ?? null;
+}
+function thinBar(fraction = 0) {
+    const bar = new Gtk.DrawingArea({height_request: 4, hexpand: true, valign: Gtk.Align.CENTER});
+    let value = fraction;
+    bar.connect('draw', (w, cr) => {
+        const c = w.get_style_context().get_color(w.get_state_flags()), width = w.get_allocated_width();
+        const line = (to, alpha) => {
+            cr.setSourceRGBA(c.red, c.green, c.blue, alpha);
+            cr.setLineWidth(3);
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            cr.moveTo(1.5, 2);
+            cr.lineTo(Math.max(1.5, to - 1.5), 2);
+            cr.stroke();
+        };
+        line(width, 0.14);
+        if (value > 0)
+            line(width * Math.min(1, value), 1);
+        cr.$dispose();
+        return false;
+    });
+    return {widget: bar, set(v) { value = Math.max(0, Math.min(1, v)); bar.queue_draw(); }};
+}
 const vbox = (spacing = 0) => new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing});
 let lastView = GLib.getenv('LEDGE_SHOT_VIEW');
+const glanced = new Map<string, {text: string, at: number}>();
+const HOME = {id: 'home', name: 'Home', icon: 'house'}, MUSIC = {id: 'media', name: 'Music', icon: 'music'};
 
 type View = {id: string, name: string, icon: string, action?: Action, button?: Gtk.Button};
 type Result = {key: string, widget: Gtk.Widget, activate: () => void};
@@ -43,6 +84,8 @@ export class Panel {
     declare light: boolean;
     declare actions: Action[];
     declare aiRows: () => any[];
+    declare aiTiles: () => any[];
+    declare _homeGen: number;
     declare usageState: () => string;
     declare openProjects?: () => void;
     declare pinned: () => string[];
@@ -94,16 +137,17 @@ export class Panel {
     declare _lyricsKey: string | null;
     declare _lyricsShown: any;
 
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, only = null, lyrics = false, history, clipboardOn, run, onSettings, onClosed}: {
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, aiTiles = () => [], usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, only = null, lyrics = false, history, clipboardOn, run, onSettings, onClosed}: {
         area: Gdk.Rectangle, side: string, centerX: number, centerY: number, scale: number, light: boolean,
-        actions: Action[], aiRows: () => any[], usageState?: () => string, openProjects?: () => void,
+        actions: Action[], aiRows: () => any[], aiTiles?: () => any[], usageState?: () => string, openProjects?: () => void,
         pinned: () => string[], togglePin: (id: string) => void, items?: any[] | null, media?: Media | null,
         only?: string | null, lyrics?: boolean, history: ClipboardHistory, clipboardOn: boolean,
         run?: (action: Action, startTab?: string | null) => void, onSettings: (section?: string) => void, onClosed: () => void}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, usageState, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
+        Object.assign(this, {side, scale, light, actions, aiRows, aiTiles, usageState, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
         this.info = actions.filter(isCard);
-        this.tabs = only ? [{id: 'media', name: 'Music', icon: 'music'}]
-            : [...this.info.map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
+        this._homeGen = 0;
+        this.tabs = only ? [{...MUSIC}]
+            : [{...HOME}, ...this.info.filter(a => a.type !== 'media').map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
                 ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
         this.view = only ? this.tabs[0] : this.tabs.find(t => t.id === lastView) ?? this.tabs[0] ?? null;
         this.query = '';
@@ -210,6 +254,7 @@ export class Panel {
     destroy() {
         if (!this.win)
             return;
+        this._homeGen++;
         if (this._tick)
             this.win.remove_tick_callback(this._tick);
         this._tick = 0;
@@ -380,6 +425,7 @@ export class Panel {
         this.searching = false;
         if (this.search.get_parent())
             (this.search.get_parent() as Gtk.Container).remove(this.search);
+        this._homeGen++;
         this.area.get_children().forEach(c => c.destroy());
     }
 
@@ -391,15 +437,20 @@ export class Panel {
         if (!this.only)
             lastView = view?.id ?? null;
         for (const t of this.tabs)
-            t.button?.get_style_context()[t === view ? 'add_class' : 'remove_class']('on');
+            t.button?.get_style_context()[t === view || (view?.id === 'media' && t.id === 'home' && !this.only) ? 'add_class' : 'remove_class']('on');
         if (!view)
             this._say('Switch on features in Settings.');
         else if (view.id === 'clipboard')
             this._clips();
         else if (view.id === 'ai')
             this._tools();
-        else if (view.id === 'media')
+        else if (view.id === 'home')
+            this._home();
+        else if (view.id === 'media') {
+            if (!this.only)
+                this._backHome('Home');
             this._music();
+        }
         else
             this._card(view.action, startTab, target);
         this.area.show_all();
@@ -420,7 +471,7 @@ export class Panel {
         const key = [...this.focusTargets].find(([, w]) => w === focus)?.[0];
         if (this.searching)
             this._results();
-        else if (['ai', 'clipboard', 'media'].includes(this.view?.id ?? ''))
+        else if (['ai', 'clipboard', 'media', 'home'].includes(this.view?.id ?? ''))
             this._show(this.view);
         if (key)
             this.focusTargets.get(key)?.grab_focus();
@@ -511,6 +562,319 @@ export class Panel {
             }
         };
         update();
+    }
+
+    _backHome(text) {
+        const back = addClass(new Gtk.Button({label: `‹  ${text}`, halign: Gtk.Align.START, tooltip_text: 'Back to Home'}), 'back');
+        back.connect('clicked', () => this._show(this.tabs[0]));
+        this.focusTargets.set('home', back);
+        this.area.add(back);
+    }
+
+    _home() {
+        const gen = this._homeGen, p = this.media?.current;
+        const song = p && this.info.some(a => a.type === 'media') ? p : null;
+        const aiOn = this.info.some(a => a.type === 'ai');
+        const features = this.info.filter(a => !['ai', 'media'].includes(a.type)).slice(0, 4);
+        const box = addClass(vbox(8), 'home');
+        this.area.add(box);
+        if (!welcomed())
+            box.add(this._welcome());
+        const shots = this.clipboardOn ? this.history.items.filter(i => imageOf(i)).slice(0, song ? 4 : 6) : [];
+        const cards = [song && this._nowPlaying(song), aiOn && this._aiCard(Boolean(song)), shots.length && this._shotsCard(shots, !song),
+            !song && !shots.length && features.length && this._glanceCard(features.slice(0, aiOn ? 3 : 4), gen)]
+            .filter((c): c is Gtk.Box => c instanceof Gtk.Widget).slice(0, 3);
+        if (cards.length) {
+            const row = new Gtk.Box({spacing: 8, homogeneous: cards.length < 3});
+            cards.forEach(c => row.pack_start(c, cards.length < 3 || !c.get_style_context().has_class('home-shots'), true, 0));
+            box.add(row);
+        }
+        if (!box.get_children().length)
+            this._say('Switch on features in Settings.');
+    }
+
+    _welcome() {
+        const card = addClass(vbox(12), 'home-card', 'welcome');
+        const head = new Gtk.Box({spacing: 12});
+        const face = addClass(new Gtk.DrawingArea({width_request: 52, height_request: 44, valign: Gtk.Align.CENTER}), 'welcome-face');
+        face.connect('draw', (w, cr) => {
+            const c = w.get_style_context().get_color(w.get_state_flags()), W = 52, H = 44, r = 14;
+            cr.newSubPath();
+            cr.arc(W - r, r, r, -Math.PI / 2, 0);
+            cr.arc(W - r, H - r, r, 0, Math.PI / 2);
+            cr.arc(r, H - r, r, Math.PI / 2, Math.PI);
+            cr.arc(r, r, r, Math.PI, 1.5 * Math.PI);
+            cr.closePath();
+            cr.setSourceRGBA(c.red, c.green, c.blue, 0.09);
+            cr.fill();
+            cr.translate(26, 23);
+            cr.scale(1.25, 1.25);
+            drawFace(cr, 0, 0, {ink: c.red}, 1, {mood: 'hover'});
+            cr.$dispose();
+            return false;
+        });
+        head.add(face);
+        const words = vbox(2);
+        words.valign = Gtk.Align.CENTER;
+        words.add(addClass(label('Hi, I’m Ledge'), 'welcome-title'));
+        words.add(label('I keep your dev status close. Let’s get you set up.', 'quiet', {max_width_chars: 52}));
+        head.pack_start(words, true, true, 0);
+        const close = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Hide the welcome', valign: Gtk.Align.START}), 'tool-icon');
+        close.add(iconWidget('x', 15));
+        close.connect('clicked', () => {
+            setWelcomed(true);
+            this._show(this.tabs[0]);
+        });
+        this.focusTargets.set('welcome-done', close);
+        head.add(close);
+        card.add(head);
+        const found = this.aiRows().map(r => r.title);
+        let shortcut = '';
+        try {
+            shortcut = getShortcut();
+        } catch {
+        }
+        const steps = new Gtk.Box({spacing: 8, homogeneous: true});
+        const step = (n, title, sub, done, section) => {
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: `${title}: open Settings`}), 'step');
+            if (done)
+                addClass(b, 'done');
+            const inner = new Gtk.Box({spacing: 10});
+            const badge = addClass(new Gtk.Box({width_request: 22, height_request: 22, valign: Gtk.Align.CENTER, halign: Gtk.Align.CENTER}), 'step-badge');
+            badge.set_center_widget(done ? iconWidget('check', 13, 22) : addClass(label(`${n}`, null, {xalign: 0.5, width_chars: 2}), 'step-number'));
+            inner.add(badge);
+            const text = vbox(0);
+            text.add(addClass(label(title, null, {max_width_chars: 14}), 'home-name'));
+            text.add(addClass(label(sub, 'quiet', {max_width_chars: 17}), 'small'));
+            inner.pack_start(text, true, true, 0);
+            b.add(inner);
+            b.connect('clicked', () => { this.close(); this.onSettings(section); });
+            steps.add(b);
+        };
+        step(1, 'Pick features', 'Tabs and quick actions', false, 'features');
+        step(2, 'AI tools', found.length ? `Found ${found.slice(0, 2).join(' and ')}` : 'Turn on yours', found.length > 0, 'ai');
+        step(3, 'Shortcut', shortcut ? 'Ready to use' : 'Open from the keyboard', Boolean(shortcut), 'behavior');
+        card.add(steps);
+        return card;
+    }
+
+    _shotsCard(items, wide = false) {
+        const card = addClass(vbox(0), 'home-card', 'home-shots');
+        const grid = new Gtk.Grid({column_spacing: 6, row_spacing: 6, halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER, vexpand: true});
+        const W = wide ? 84 : 70, H = wide ? 52 : 50, columns = wide ? 3 : 2;
+        items.forEach((item, i) => {
+            const image = imageOf(item)!;
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Copy this image'}), 'shot');
+            const area = new Gtk.DrawingArea({width_request: W, height_request: H});
+            let scaled: GdkPixbuf.Pixbuf | null = null;
+            area.connect('draw', (w, cr) => {
+                const r = 8;
+                cr.newSubPath();
+                cr.arc(W - r, r, r, -Math.PI / 2, 0);
+                cr.arc(W - r, H - r, r, 0, Math.PI / 2);
+                cr.arc(r, H - r, r, Math.PI / 2, Math.PI);
+                cr.arc(r, r, r, Math.PI, 1.5 * Math.PI);
+                cr.closePath();
+                cr.clip();
+                const f = w.get_scale_factor(), k = Math.max(W / image.get_width(), H / image.get_height());
+                const sc = scaled ??= image.scale_simple(Math.max(1, Math.round(image.get_width() * k * f)),
+                    Math.max(1, Math.round(image.get_height() * k * f)), GdkPixbuf.InterpType.BILINEAR)!;
+                cr.scale(1 / f, 1 / f);
+                Gdk.cairo_set_source_pixbuf(cr, sc, (W * f - sc.get_width()) / 2, (H * f - sc.get_height()) / 2);
+                cr.paint();
+                cr.$dispose();
+                return false;
+            });
+            b.add(area);
+            b.connect('clicked', () => this._copy(item));
+            this.focusTargets.set(`shot:${item.id}`, b);
+            grid.attach(b, i % columns, Math.floor(i / columns), 1, 1);
+        });
+        card.add(grid);
+        return card;
+    }
+
+    _glanceValue(a, gen, set) {
+        const old = glanced.get(a.type);
+        set(old?.text ?? '…');
+        if (old && Date.now() - old.at < 15000)
+            return;
+        glance(a).catch(() => 'Not available').then(text => {
+            glanced.set(a.type, {text, at: Date.now()});
+            if (gen === this._homeGen && this.win)
+                set(text);
+        });
+    }
+
+    _openFeature(a) {
+        return () => this._show(this.tabs.find(t => t.action === a));
+    }
+
+    _glanceCard(features, gen) {
+        const card = addClass(vbox(2), 'home-card');
+        for (const a of features) {
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: `Open ${a.name}`}), 'home-line');
+            const line = new Gtk.Box({spacing: 8});
+            line.add(iconWidget(a.icon, 15, 18));
+            line.pack_start(label(a.name, 'quiet', {max_width_chars: 10}), true, true, 0);
+            const value = addClass(label('', null, {max_width_chars: 14, xalign: 1}), 'home-value');
+            line.add(value);
+            b.add(line);
+            b.connect('clicked', this._openFeature(a));
+            this.focusTargets.set(`glance:${a.type}`, b);
+            card.add(b);
+            this._glanceValue(a, gen, t => { value.label = t; });
+        }
+        return card;
+    }
+
+    _aiCard(song = false) {
+        const tiles = this.aiTiles(), card = addClass(vbox(2), 'home-card');
+        const open = () => this._show(this.tabs.find(x => x.id === 'ai'));
+        if (!tiles.length) {
+            const state = this.usageState();
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE}), 'home-line');
+            b.add(label(state === 'loading' ? 'Checking AI usage…' : state === 'error' ? 'Could not read AI usage' : 'No AI usage yet', 'quiet'));
+            b.connect('clicked', open);
+            card.add(b);
+            return card;
+        }
+        for (const t of tiles) {
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: `${t.title}: ${t.value}\n${t.sub}`}), 'home-line');
+            const box = vbox(4), top = new Gtk.Box({spacing: 8});
+            top.add(iconWidget(t.icon, 15, 18));
+            top.pack_start(label(t.title, 'home-name', {max_width_chars: 12}), true, true, 0);
+            if (!song)
+                top.add(addClass(label(t.sub.replace(/^Resets in /, '').replace(/ d\b/, 'd').replace(/ h\b/, 'h').replace(/ min\b/, 'm'), 'quiet', {max_width_chars: song ? 7 : 12}), 'small'));
+            top.add(addClass(label(t.value, null, {width_chars: 4, xalign: 1}), 'home-value'));
+            box.add(top);
+            if (t.used !== undefined)
+                box.add(thinBar(t.used / 100).widget);
+            b.add(box);
+            b.connect('clicked', open);
+            this.focusTargets.set(`ai:${t.icon}`, b);
+            card.add(b);
+        }
+        return card;
+    }
+
+    _nowPlaying(p) {
+        const m = this.media!, card = addClass(vbox(8), 'home-card', 'home-song');
+        const glow = m.cover(p) ? coverTheme(m.cover(p)) : null;
+        card.connect('draw', (w, cr) => {
+            if (!glow)
+                return false;
+            const width = w.get_allocated_width(), height = w.get_allocated_height(), r = 16;
+            cr.newSubPath();
+            cr.arc(width - r, r, r, -Math.PI / 2, 0);
+            cr.arc(width - r, height - r, r, 0, Math.PI / 2);
+            cr.arc(r, height - r, r, Math.PI / 2, Math.PI);
+            cr.arc(r, r, r, Math.PI, 1.5 * Math.PI);
+            cr.closePath();
+            const g = new Cairo.LinearGradient(0, 0, width, height);
+            const [a, b] = [glow.fill[0], glow.fill[glow.fill.length - 1]];
+            g.addColorStopRGBA(0, a[0] * 1.6, a[1] * 1.6, a[2] * 1.6, 0.55);
+            g.addColorStopRGBA(1, b[0], b[1], b[2], 0.25);
+            cr.setSource(g);
+            cr.fill();
+            cr.$dispose();
+            return false;
+        });
+        const top = new Gtk.Box({spacing: 12});
+        const size = 72, art = new Gtk.DrawingArea({width_request: size, height_request: size});
+        art.connect('draw', (w, cr) => {
+            const c = w.get_style_context().get_color(w.get_state_flags()), r = 12;
+            cr.newSubPath();
+            cr.arc(size - r, r, r, -Math.PI / 2, 0);
+            cr.arc(size - r, size - r, r, 0, Math.PI / 2);
+            cr.arc(r, size - r, r, Math.PI / 2, Math.PI);
+            cr.arc(r, r, r, Math.PI, 1.5 * Math.PI);
+            cr.closePath();
+            cr.clip();
+            if (!drawCover(cr, m.cover(p), size / 2, size / 2, size, false, 1)) {
+                cr.setSourceRGBA(c.red, c.green, c.blue, 0.1);
+                cr.paint();
+                paintIcon(cr, 'music', size / 2, size / 2, 26, [c.red, c.green, c.blue], 0.7);
+            }
+            cr.$dispose();
+            return false;
+        });
+        const cover = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Open the player', valign: Gtk.Align.CENTER}), 'cover', 'song-open');
+        cover.add(art);
+        cover.connect('clicked', () => this._show(MUSIC));
+        this.focusTargets.set('song', cover);
+        top.add(cover);
+        const side = vbox(1);
+        side.valign = Gtk.Align.CENTER;
+        side.tooltip_text = [p.meta.title, p.meta.artist, p.identity].filter(Boolean).join('\n');
+        const head = new Gtk.Box({spacing: 6});
+        head.pack_start(addClass(label(p.meta.title, null, {max_width_chars: 12}), 'song-title'), true, true, 0);
+        const playing = p.status === 'Playing';
+        const eq = new Gtk.DrawingArea({width_request: 14, height_request: 14, valign: Gtk.Align.CENTER});
+        let phase = 0;
+        eq.connect('draw', (w, cr) => {
+            const c = w.get_style_context().get_color(w.get_state_flags());
+            cr.setSourceRGBA(c.red, c.green, c.blue, playing ? 0.9 : 0.35);
+            [0, 1, 2].forEach(i => {
+                const h = playing ? 4 + 9 * Math.abs(Math.sin(phase * (0.9 + 0.35 * i) + i * 1.7)) : 3;
+                cr.rectangle(1 + i * 5, 14 - h, 3, h);
+            });
+            cr.fill();
+            cr.$dispose();
+            return false;
+        });
+        head.add(eq);
+        side.add(head);
+        side.add(label(p.meta.artist || p.identity, 'quiet', {max_width_chars: 14}));
+        const controls = new Gtk.Box({spacing: 4, margin_top: 6});
+        const control = (key, icon, tip, run, can, main = false) => {
+            const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: tip, sensitive: can, valign: Gtk.Align.CENTER}),
+                main ? 'play-small' : 'control-small');
+            b.add(iconWidget(icon, main ? 16 : 15));
+            b.connect('clicked', run);
+            this.focusTargets.set(key, b);
+            controls.add(b);
+        };
+        control('previous', 'skip-back', 'Previous', () => m.previous(p), p.CanGoPrevious !== false);
+        control('play', playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', () => m.playPause(p),
+            playing ? p.CanPause !== false : p.CanPlay !== false, true);
+        control('next', 'skip-forward', 'Next', () => m.next(p), p.CanGoNext !== false);
+        side.add(controls);
+        top.pack_start(side, true, true, 0);
+        card.add(top);
+        const tick = [() => { phase += 0.35; eq.queue_draw(); }];
+        if (p.meta.length > 0) {
+            const bar = thinBar();
+            const seek = new Gtk.EventBox({tooltip_text: 'Jump in the song'});
+            seek.add(bar.widget);
+            if (p.CanSeek !== false) {
+                seek.connect('button-press-event', (w, ev) => {
+                    const [, x] = gdkEvent(ev).get_coords();
+                    m.seek(Math.max(0, Math.min(1, x / w.get_allocated_width())) * p.meta.length, p);
+                    return true;
+                });
+            }
+            card.add(seek);
+            const times = addClass(new Gtk.Box(), 'song-times');
+            const at = label('', 'time');
+            times.add(at);
+            times.pack_end(label(clock(p.meta.length), 'time'), false, false, 0);
+            card.add(times);
+            const show = () => {
+                const pos = m.position(p);
+                at.label = clock(pos);
+                bar.set(pos / p.meta.length);
+            };
+            show();
+            tick.push(show);
+            m.syncPosition(p);
+        }
+        this._musicTick = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            if (playing)
+                tick.forEach(f => f());
+            return GLib.SOURCE_CONTINUE;
+        });
+        return card;
     }
 
     _music() {
@@ -607,29 +971,6 @@ export class Panel {
             this.focusTargets.get('pin')?.grab_focus();
         });
         this.focusTargets.set('pin', pin);
-        const uri = spotify.connected() ? spotify.uriOf(p.meta) : null;
-        if (uri) {
-            const liked = spotify.likedNow(uri);
-            const heart = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.START, sensitive: liked !== undefined,
-                tooltip_text: liked ? 'Remove from Liked songs' : 'Save to Liked songs'}), 'tool-icon', 'heart');
-            if (liked)
-                addClass(heart, 'on');
-            heart.add(iconWidget(liked ? 'heart-filled' : 'heart', 16));
-            const redraw = () => {
-                if (this.win && this.view?.id === 'media' && !this.lyricsOn && this.media?.current === p) {
-                    this._show(this.view);
-                    this.focusTargets.get('heart')?.grab_focus();
-                }
-            };
-            heart.connect('clicked', () => {
-                heart.sensitive = false;
-                spotify.setLiked(uri, !liked).then(redraw, e => { notify('Spotify', e.message, 'music'); redraw(); });
-            });
-            if (liked === undefined)
-                spotify.isLiked(uri).then(redraw, e => { heart.tooltip_text = e.message; heart.sensitive = true; });
-            this.focusTargets.set('heart', heart);
-            head.add(heart);
-        }
         head.add(pin);
         this.area.add(head);
 

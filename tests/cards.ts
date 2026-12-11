@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 import System from 'system';
-import {CARDS, ai, aiUsage, aiLive, aiRows, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../src/cards.js';
+import {CARDS, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../src/cards.js';
 import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
 import {loadConfig} from '../src/config.js';
 let failed = 0;
@@ -81,5 +81,80 @@ const u = {codex: {days: day(5), limits: {10080: {used: 67, resets: soon, time: 
 const rowsAi = aiRows(u).filter(r => r.icon !== 'claude');
 check('one ring entry per tool in use', rowsAi.map(r => `${r.icon} ${r.value} ${r.caption} ${r.rings.length}`).join() === 'codex 67% week 1,antigravity 75% week 2,opencode 1k today 0');
 check('island shows at most two', aiLive(u).length === 2);
+const both = (fiveHour, weekly) => ({codex: {limits: {
+    300: {used: fiveHour, resets: soon, time: 1}, 10080: {used: weekly, resets: soon, time: 1},
+}}});
+const shows = (item, used) => item?.text === `${used}%` && item.progress === used / 100;
+check('five-hour mode shows the five-hour limit', shows(aiLive(both(20, 67), ['codex'], '5h')[0], 20));
+check('weekly mode shows the weekly limit', shows(aiLive(both(80, 67), null, 'week')[0], 67));
+check('most-used mode picks the higher of either limit', shows(aiLive(both(20, 67), null, 'most')[0], 67) &&
+    shows(aiLive(both(80, 67), null, 'most')[0], 80));
+check('an available zero-percent limit is shown', shows(aiLive(both(0, 67), ['codex'], '5h')[0], 0));
+check('a missing five-hour limit falls back to the highest limit', shows(aiLive(u, ['codex'], '5h')[0], 67));
+const tokens = aiLive(u, ['opencode'], 'week')[0];
+check('a tool without limits shows tokens without progress', tokens?.text === '1k' && !Object.hasOwn(tokens, 'progress'));
 check('island shows the pinned ones', aiLive(u, ['opencode', 'antigravity']).map(t => t.icon).join() === 'antigravity,opencode' && aiLive(u, []).length === 0);
+
+const now = soon - 4500;
+check('Home picks the five-hour limit', aiHome(both(20, 67), '5h', now)[0]?.value === '20%');
+check('Home defaults to the five-hour limit even when it is zero', aiHome(both(0, 67))[0]?.value === '0%');
+check('Home picks the weekly limit', aiHome(both(80, 67), 'week', now)[0]?.value === '67%');
+check('Home picks the highest limit in most-used mode', aiHome(both(20, 67), 'most', now)[0]?.value === '67%' &&
+    aiHome(both(80, 67), 'most', now)[0]?.value === '80%');
+check('Home falls back to the highest available limit when the requested window is missing',
+    aiHome({antigravity: {limits: [{title: 'Month', used: 40, resets: null}, {title: 'Week', used: 75, resets: null}]}}, '5h', now)[0]?.value === '75%');
+check('Home shows reset text for the selected window', aiHome({codex: {limits: {
+    300: {used: 20, resets: soon, time: 1}, 10080: {used: 67, resets: soon + 86400, time: 1},
+}}}, '5h', now)[0]?.sub === 'Resets in 1 h 15 min');
+const noReset = aiHome({codex: {limits: {300: {used: 0, resets: null, time: 1}}}, opencode: u.opencode}, '5h', now);
+check('Home uses the window title when there is no reset and includes tools with only token counts',
+    noReset[0]?.value === '0%' && noReset[0]?.sub === '5 hours' && noReset[1]?.value === '1k' && noReset[1]?.sub === 'Tokens today');
+const ranked = {...u, cursor: {limits: [{title: 'Month', used: 50, resets: null}]}};
+ai.off = ['claude'];
+check('Home sorts by the selected limit and shows at most three tools',
+    aiHome({...ranked, ...both(20, 67)}, '5h', now).map(t => t.icon).join() === 'cursor,codex,antigravity');
+ai.off = ['claude', 'cursor'];
+
+check('reset time rounds to the nearest minute with a one-minute minimum',
+    untilText(-60) === '1 min' && untilText(0) === '1 min' && untilText(89) === '1 min' && untilText(90) === '2 min');
+check('reset time switches from minutes to hours at one hour', untilText(59 * 60) === '59 min' && untilText(60 * 60) === '1 h 0 min');
+check('reset time switches from hours to days at one day',
+    untilText(86400 - 60) === '23 h 59 min' && untilText(86400) === '1 d 0 h' && untilText(90060) === '1 d 1 h');
+
+async function checkGlance(type, data, expected) {
+    const load = CARDS[type];
+    const value = 'fixture';
+    let received;
+    CARDS[type] = async v => { received = v; return data; };
+    try {
+        const summary = await glance({type, value});
+        check(`${type} glance shows ${expected}`, summary === expected && received === value);
+    } finally {
+        CARDS[type] = load;
+    }
+}
+const section = (title, n) => ({title, rows: Array.from({length: n}, () => ({}))});
+await checkGlance('ports', {sections: [section('Apps', 1), section('Databases', 2)]}, '3 in use');
+await checkGlance('ports', {}, 'Nothing listening');
+await checkGlance('docker', {sections: [section('Running', 2), section('Stopped', 1)]}, '2 running');
+await checkGlance('docker', {sections: [section('Stopped', 1)]}, '0 running');
+await checkGlance('git', {sections: [section('Unsaved or unpushed work', 2), section('Clean', 1)]}, '2 with changes');
+await checkGlance('git', {sections: [section('Clean', 1)]}, 'All clean');
+await checkGlance('github', {sections: [section('Waiting for your review', 2), section('Your open pull requests', 1)]}, '2 to review');
+await checkGlance('github', {sections: [section('Your open pull requests', 1)]}, '1 open');
+await checkGlance('projects', {sections: [{rows: [{title: 'Newest project'}, {title: 'Older project'}]}]}, 'Newest project');
+await checkGlance('projects', {sections: []}, 'No projects');
+await checkGlance('timer', {}, 'Start 25 min');
+startTimer(25);
+try {
+    await checkGlance('timer', {sections: [{rows: [{title: '24:30'}]}]}, '24:30 left');
+} finally {
+    stopTimer();
+}
+await checkGlance('servers', {sections: [{rows: [{value: 'UP'}, {value: 'DOWN'}, {value: 'DOWN'}]}]}, '2 down');
+await checkGlance('servers', {sections: [{rows: [{value: 'UP'}]}]}, 'All up');
+await checkGlance('servers', {sections: []}, 'None added');
+await checkGlance('note', {text: '  First line\nSecond line  '}, 'First line');
+await checkGlance('note', {text: ' \n '}, 'Empty');
+await checkGlance('system', {sections: [{rows: [{value: '20%'}, {value: '40%'}, {value: '80%'}]}]}, 'CPU 20% · RAM 40%');
 System.exit(failed ? 1 : 0);

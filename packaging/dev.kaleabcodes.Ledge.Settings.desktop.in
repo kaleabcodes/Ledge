@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ledge Settings
+Comment=Choose what Ledge shows
+Exec=@BIN@ --settings
+Icon=dev.kaleabcodes.Ledge
+Categories=Utility;
+NoDisplay=true
+StartupNotify=false

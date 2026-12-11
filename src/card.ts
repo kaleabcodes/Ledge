@@ -99,8 +99,6 @@ const css = (paper, ink, red) => `
 .qa.panel .area { padding: 8px 0 0; }
 .qa.panel .area entry { margin: 0 0 4px; }
 .qa.panel button.pin { opacity: .4; }
-.qa.panel button.heart { opacity: .55; }
-.qa.panel button.heart.on, .qa.panel button.heart:hover, .qa.panel button.heart:focus { opacity: 1; }
 .qa.panel button.pin:hover, .qa.panel button.pin:focus { opacity: 1; }
 .qa.panel button.pin.on { opacity: 1; background: rgba(${ink},.14); }
 .qa.panel button.ai { padding: 8px 10px; border-radius: 12px; color: rgb(${ink}); }
@@ -132,6 +130,38 @@ const css = (paper, ink, red) => `
 .qa.panel .quick button { min-height: 34px; padding: 0 10px 0 4px; border-radius: 10px; color: rgb(${ink}); }
 .qa.panel button.sure { min-height: 30px; }
 .qa.panel .plain-button { padding: 0 10px; }
+.qa.panel .home { padding-top: 4px; }
+.qa.panel .home-card { background: rgba(${ink},.055); border: 1px solid rgba(${ink},.10); border-radius: 16px; padding: 6px; }
+.qa.panel .home-song { padding: 10px 12px 8px; }
+.qa.panel .song-times { margin-top: -4px; }
+.qa.panel .song-times .time { font-size: 10.5px; color: rgba(${ink},.6); font-feature-settings: "tnum"; }
+.qa.panel .home-shots { padding: 6px; }
+.qa.panel .welcome { padding: 12px 12px 12px 10px; }
+.qa.panel .welcome-title { font-size: 16px; font-weight: 700; }
+.qa.panel button.step { padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(${ink},.12); color: rgb(${ink}); }
+.qa.panel button.step:hover, .qa.panel button.step:focus { background: rgba(${ink},.08); border-color: rgba(${ink},.22); }
+.qa.panel button.step.done { border-color: transparent; background: rgba(${ink},.05); }
+.qa.panel .step-badge { border-radius: 11px; background: rgba(${ink},.12); min-width: 22px; min-height: 22px; }
+.qa.panel button.step.done .step-badge { background: rgb(${ink}); color: ${paper}; }
+.qa.panel .step-number { font-size: 11px; font-weight: 700; }
+.qa.panel button.tile { background: rgba(${ink},.055); border-radius: 12px; padding: 8px 10px; color: rgb(${ink}); }
+.qa.panel button.tile:hover, .qa.panel button.tile:focus { background: rgba(${ink},.11); }
+.qa.panel button.shot { padding: 0; border-radius: 9px; }
+.qa.panel button.shot:hover, .qa.panel button.shot:focus { box-shadow: 0 0 0 2px rgba(${ink},.55); }
+.qa.panel .song-title { font-size: 15px; font-weight: 700; }
+.qa.panel .song-progress .time { font-size: 10.5px; color: rgba(${ink},.6); font-feature-settings: "tnum"; }
+.qa.panel button.home-line { padding: 5px 8px; border-radius: 10px; color: rgb(${ink}); min-height: 26px; }
+.qa.panel button.home-line:hover, .qa.panel button.home-line:focus { background: rgba(${ink},.08); }
+.qa.panel button.home-line trough, .qa.panel button.home-line progress { min-height: 3px; min-width: 0; border-radius: 2px; }
+.qa.panel .home-name { font-size: 13px; font-weight: 600; }
+.qa.panel .home-value { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; }
+.qa.panel .small { font-size: 11px; }
+.qa.panel button.song-open { padding: 0; border-radius: 10px; }
+.qa.panel .song-bar trough, .qa.panel .song-bar progress { min-height: 3px; min-width: 0; border-radius: 2px; }
+.qa.panel button.control-small { min-width: 30px; min-height: 30px; border-radius: 15px; color: rgba(${ink},.8); }
+.qa.panel button.control-small:hover, .qa.panel button.control-small:focus { background: rgba(${ink},.1); color: rgb(${ink}); }
+.qa.panel button.play-small { min-width: 30px; min-height: 30px; border-radius: 15px; background: rgb(${ink}); color: ${paper}; }
+.qa.panel button.play-small:hover, .qa.panel button.play-small:focus { background: rgba(${ink},.85); }
 .qa-menu { background: ${paper}; color: rgb(${ink}); border: 1px solid rgba(${ink},.18); border-radius: 12px; padding: 6px; }
 .qa-menu menuitem { color: rgb(${ink}); padding: 7px 14px; border-radius: 8px; }
 .qa-menu menuitem:hover { background: rgba(${ink},.12); color: rgb(${ink}); }

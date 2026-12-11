@@ -28,6 +28,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.4" date="2026-12-11">
+      <description><p>A new Home view with your music, AI limits and copied images side by side. A small face on the island when there is nothing to show, a welcome for new users, a redesigned Settings window, and a choice of which AI limit the island shows. Removes Spotify likes.</p></description>
+    </release>
     <release version="0.9.3" date="2026-12-11">
       <description><p>Fixes the panel closing as soon as it opens on some computers. Shows the Codex five-hour limit, with a redesigned Settings window and smoother panel transitions.</p></description>
     </release>

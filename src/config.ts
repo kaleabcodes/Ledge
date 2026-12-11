@@ -33,7 +33,7 @@ export const TYPES: Record<string, ActionType> = {
     timer: {label: 'Minutes left show on the tab', value: null, card: true, name: 'Focus timer', icon: 'timer'},
     note: {label: 'Saved as you type', value: null, card: true, name: 'Note', icon: 'notebook-pen'},
     system: {label: 'Processor, memory, disk, battery', value: null, card: true, name: 'System', icon: 'cpu'},
-    media: {label: 'What is playing, with controls', value: null, card: true, name: 'Music', icon: 'music'},
+    media: {label: 'Shows on Home while a song plays', value: null, card: true, name: 'Music', icon: 'music'},
     app: {label: 'Open an app', value: 'App'},
     folder: {label: 'Open a folder', value: 'Folder'},
     url: {label: 'Open a link', value: 'Link'},
@@ -62,7 +62,6 @@ export function islandScale(config: Pick<Config, 'size' | 'sizePercent'>, area?:
     return SIZES.medium * (area ? Math.max(0.75, Math.min(1, area.width / 1200, area.height / 820)) : 1);
 }
 export const SIDES = ['left', 'right', 'top'];
-export const THEMES = ['system', 'dark', 'light'];
 
 function projectsDir() {
     const repo = GLib.build_filenamev([GLib.get_home_dir(), 'Desktop', 'repo']);
@@ -132,6 +131,9 @@ function write(name, data) {
     }
 }
 
+export const AI_SHOW = ['most', '5h', 'week'];
+export const VERSION = '@VERSION@';
+
 export function loadConfig() {
     const c = read('config.json');
     const legacy = Object.hasOwn(SIZES, c.size) ? SIZES[c.size] : null;
@@ -144,13 +146,14 @@ export function loadConfig() {
         aiOff: Array.isArray(c.aiOff) ? c.aiOff.filter(k => Object.hasOwn(PROVIDERS, k))
             : ['cursor'],
         warnings: c.warnings !== false,
+        aiShow: AI_SHOW.includes(c.aiShow) ? c.aiShow : '5h',
+        face: c.face !== false,
         songMessage: c.songMessage !== false,
         lyrics: c.lyrics !== false,
         size: c.size === 'custom' || legacy ? 'custom' : 'automatic',
         sizePercent: Number.isFinite(c.sizePercent)
             ? Math.max(MIN_SIZE_PERCENT, Math.min(MAX_SIZE_PERCENT, Math.round(c.sizePercent)))
             : legacy ? Math.round(100 * legacy / SIZES.medium) : 100,
-        theme: THEMES.includes(c.theme) ? c.theme : 'system',
         colors: cleanColors(c.colors),
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),
     };
@@ -171,6 +174,16 @@ export function loadState() {
     };
 }
 export const saveState = s => write('state.json', s);
+const welcomePath = () => GLib.build_filenamev([CONFIG_DIR, 'data', 'welcomed']);
+export const welcomed = () => GLib.file_test(welcomePath(), GLib.FileTest.EXISTS);
+export function setWelcomed(done: boolean) {
+    if (!done) {
+        GLib.unlink(welcomePath());
+        return;
+    }
+    GLib.mkdir_with_parents(GLib.path_get_dirname(welcomePath()), 0o700);
+    GLib.file_set_contents(welcomePath(), '');
+}
 
 export function watch(callback) {
     GLib.mkdir_with_parents(CONFIG_DIR, 0o700);

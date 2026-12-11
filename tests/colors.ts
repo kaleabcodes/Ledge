@@ -14,9 +14,12 @@ check('light text on dark colours', inkOn([rgb('#1e3a5f')]) > 0.5);
 check('dark text on light colours', inkOn([rgb('#e8dcc8')]) < 0.5);
 const ocean = chosenTheme(cleanColors({preset: 'ocean'}));
 check('a gradient preset has two colours', ocean.fill.length === 2 && ocean.ink > 0.5);
-const one = chosenTheme(cleanColors({preset: 'custom', custom: ['#e8613c', '#6a4bc4'], gradient: false}));
-const two = chosenTheme(cleanColors({preset: 'custom', custom: ['#e8613c', '#6a4bc4'], gradient: true, direction: 'down'}));
-check('custom: one colour unless gradient', one.fill.length === 1 && two.fill.length === 2 && two.angle === 90);
+const custom = cleanColors({preset: 'custom', custom: ['red', '#e8613c', '#6a4bc4'], gradient: true, direction: 'down'});
+check('cleaned custom colours keep only the first valid colour', custom.custom.join() === '#e8613c');
+check('legacy gradient and direction are dropped', !Object.hasOwn(custom, 'gradient') && !Object.hasOwn(custom, 'direction'));
+const one = chosenTheme(custom);
+check('custom: one colour', one.fill.length === 1 && toHex(one.fill[0]) === '#e8613c');
+check('light grey has dark text', chosenTheme(cleanColors({preset: 'paper'})).ink < 0.5);
 
 const dir = GLib.dir_make_tmp('qa-colors-XXXXXX'), path = `${dir}/cover.png`;
 const pic = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 40, 40);

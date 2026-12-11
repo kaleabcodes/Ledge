@@ -44,13 +44,13 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 - `layer` on other Wayland desktops when the gtk-layer-shell typelib is installed (KDE, Hyprland, Sway…): native Wayland, each window a layer surface anchored top-left, its position set as margins. If the compositor turns out not to offer it, `main.ts` starts again with `LEDGE_BACKEND=x11`.
 - Windows never call `move()` or `get_root_coords()` directly: they go through `place.ts` (`prepare`, `moveTo`, `rootCoords`), which handles both.
 - The backend is set with `set_allowed_backends`, not `GDK_BACKEND`, so apps Ledge launches don't inherit it. `LEDGE_BACKEND=x11|layer` forces one.
-- GNOME-only things are guarded: the keyboard shortcut (`system.ts` `canSetShortcut`; elsewhere Settings shows the command), dark mode (`desktop.ts` `colorScheme`, from the portal outside GNOME) and the dark mode action. Clipboard history uses `wl-paste --watch` on the layer path, because GTK sees copies there only while focused.
+- GNOME-only things are guarded: the keyboard shortcut (`system.ts` `canSetShortcut`; elsewhere Settings shows the command) and the dark mode action. Clipboard history uses `wl-paste --watch` on the layer path, because GTK sees copies there only while focused.
 
 **Settings and the island talk through files, not IPC.**
 - Settings writes `config.json` in `CONFIG_DIR` (`~/.config/ledge`, or `LEDGE_CONFIG_DIR`).
 - The island watches that folder (`config.watch`) and reloads through `tab.onReload`.
 - `state.json` holds the island's own state: edge, position and pins.
-- `data/` holds the clipboard history, the Spotify token and the warnings already shown.
+- `data/` holds the clipboard history and the warnings already shown.
 - Claude's limit percentages reach the app as `$XDG_DATA_HOME/ledge/claude-limits.json`. `claude-statusline.sh` writes that file, and `system.ts` installs the script into Claude Code's `statusLine` setting, with a backup and restore.
 
 **Drawing is separate from windows.**

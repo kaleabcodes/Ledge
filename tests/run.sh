@@ -27,15 +27,17 @@ run() {
     fi
 }
 run smoke     env LEDGE_CONFIG_DIR="$tmp/c1" "${VSCREEN[@]}" gjs -m build/tests/smoke.js "$tmp/s"
+run config    env LEDGE_CONFIG_DIR="$tmp/config" gjs -m build/tests/config.js
 run cards     env LEDGE_CONFIG_DIR="$tmp/c2" gjs -m build/tests/cards.js
 run panel     env LEDGE_CONFIG_DIR="$tmp/c3" "${VSCREEN[@]}" gjs -m build/tests/panel.js
+run settings  env LEDGE_CONFIG_DIR="$tmp/settings" "${VSCREEN[@]}" dbus-run-session -- gjs -m build/tests/settings.js
 run cli       env LEDGE_CONFIG_DIR="$tmp/c4" dbus-run-session -- bash -c 'if command -v xvfb-run >/dev/null; then xvfb-run -a -s "-screen 0 1280x1024x24" sh -x tests/cli.sh; else sh -x tests/cli.sh; fi'
 run clipboard env LEDGE_CONFIG_DIR="$tmp/c5" gjs -m build/tests/clipboard.js
 run limits    tests/limits.sh
 run media     tests/media.sh
 run lyrics    gjs -m build/tests/lyrics.js
 run colors    gjs -m build/tests/colors.js
-run spotify   env LEDGE_CONFIG_DIR="$tmp/c6" gjs -m build/tests/spotify.js
+run spotify-imports bash -c 'grep -nE "$1" src/*.ts tests/*.ts; [ "$?" -eq 1 ]' _ "['\"][^'\"]*/spotify\.js['\"]"
 # The layer shell (KDE, Hyprland, Sway…) is tested inside a headless Sway, where it is installed.
 if command -v sway >/dev/null; then
     run layer env LEDGE_CONFIG_DIR="$tmp/c7" tests/layer.sh

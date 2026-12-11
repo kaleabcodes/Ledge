@@ -3,19 +3,22 @@ import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import Cairo from 'cairo';
-import {APP_ID, EDITORS, MAX_ACTIONS, MAX_SIZE_PERCENT, MIN_SIZE_PERCENT, PROVIDERS, SIDES, THEMES, TYPES, islandScale, loadConfig, saveConfig, loadState, saveState} from './config.js';
+import {AI_SHOW, APP_ID, EDITORS, VERSION, MAX_ACTIONS, MAX_SIZE_PERCENT, MIN_SIZE_PERCENT, PROVIDERS, SIDES, TYPES, islandScale, loadConfig, saveConfig, loadState, saveState, setWelcomed} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
-import {chosenTheme, DIRECTIONS, PRESETS, rgb, toHex} from './colors.js';
+import {chosenTheme, PRESETS, rgb, toHex} from './colors.js';
 import {draw, hubSpot, setTheme} from './draw.js';
-import * as spotify from './spotify.js';
+import {placement} from './desktop.js';
 import {COMMAND, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut,
     hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
 import type {Action} from './config.js';
 
-const opened: {showSection?: (id: string) => void, providerRow?: Adw.SwitchRow} = {};
+const ISSUES = 'https://github.com/kaleabcodes/Ledge/issues';
+const SAMPLE_LIVE = [{icon: 'claude', text: '11%', progress: 0.11}, {icon: 'codex', text: '72%', progress: 0.72}];
+const opened: {showSection?: (id: string) => void, providerRow?: Adw.ActionRow} = {};
 
 const config = loadConfig();
 const save = () => saveConfig(config);
@@ -35,9 +38,15 @@ function iconWidget(name, size = 18) {
 function iconButton(icon, tooltip, onClick, sensitive = true) {
     const b = new Gtk.Button({child: iconWidget(icon), tooltip_text: tooltip, sensitive,
         valign: Gtk.Align.CENTER, css_classes: ['flat']});
+    b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip]);
     b.connect('clicked', onClick);
     return b;
 }
+
+const noPencil = <T extends Gtk.Widget>(row: T): T => {
+    row.add_css_class('no-pencil');
+    return row;
+};
 
 function picker(title, values, current, makeButton, onPick) {
     const group = new Adw.PreferencesGroup({title});
@@ -64,10 +73,10 @@ function editAction(win, original, onSave, replacements: Action[] = []) {
     const dialog = new Adw.Dialog({title: original.name ? 'Edit action' : 'New action', content_width: 460, content_height: 520});
     const page = new Adw.PreferencesPage();
     const main = new Adw.PreferencesGroup();
-    const name = new Adw.EntryRow({title: 'Name', text: a.name});
+    const name = noPencil(new Adw.EntryRow({title: 'Name', text: a.name}));
     const type = new Adw.ComboRow({title: 'Does', model: Gtk.StringList.new(typeKeys.map(k => TYPES[k].label)),
         selected: typeKeys.indexOf(a.type), visible: !card});
-    const value = new Adw.EntryRow({text: a.value, use_markup: false});
+    const value = noPencil(new Adw.EntryRow({text: a.value, use_markup: false}));
     const apps = Gio.AppInfo.get_all().filter(x => x.should_show())
         .sort((x, y) => x.get_display_name().localeCompare(y.get_display_name()));
     const app = new Adw.ComboRow({title: 'App', model: Gtk.StringList.new(apps.map(x => x.get_display_name())),
@@ -185,14 +194,14 @@ export function buildWindow(app) {
 .preview-tabs button { padding: 6px; border-radius: 8px; }
 
 .preview-actions button { padding: 3px 9px; border-radius: 7px; }
+.no-pencil image.edit-icon { -gtk-icon-size: 1px; opacity: 0; margin: 0; padding: 0; min-width: 0; }
+.swatch-name { margin: 0 14px 12px; }
 .shortcut-key { background: rgba(${ink},.065); border: 1px solid rgba(${ink},.13); border-radius: 6px; padding: 3px 9px; }
 list.boxed-list { border-radius: 18px; box-shadow: none; }
 list.boxed-list > row:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
 list.boxed-list > row:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
 switch:checked > slider { background: ${paper}; }
 .swatches { padding: 10px 12px; }
-.theme-choice { padding: 8px; border-radius: 12px; }
-.theme-choice:checked { box-shadow: inset 0 0 0 2px var(--accent-color); }
 .swatches button.swatch { padding: 3px; min-width: 0; min-height: 0; border-radius: 99px; background: none; box-shadow: none; }
 .swatches button.swatch:checked { box-shadow: inset 0 0 0 2px rgb(${ink}); }
 .swatches button.swatch:hover { background: rgba(${ink},.08); }
@@ -202,11 +211,6 @@ switch:checked > slider { background: ${paper}; }
 .navigation-sidebar > row:selected { background: rgba(${ink},.11); color: rgb(${ink}); font-weight: 600; }
 .sidebar-pane, .sidebar-pane headerbar { background: rgba(${ink},.035); }`);
     };
-    const applyTheme = () => {
-        style.color_scheme = {system: Adw.ColorScheme.DEFAULT, dark: Adw.ColorScheme.FORCE_DARK,
-            light: Adw.ColorScheme.FORCE_LIGHT}[config.theme];
-    };
-    applyTheme();
     restyle();
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default()!, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
@@ -214,94 +218,94 @@ switch:checked > slider { background: ${paper}; }
         width_request: 360, height_request: 400});
 
     const shown = () => config.actions.filter(a => a.enabled);
-    const top = new Adw.PreferencesGroup({title: 'Panel preview', description: 'What the panel shows. Click an item to change it'});
-    const sidePicker = Gtk.DropDown.new_from_strings(['Left edge', 'Right edge', 'Top edge']);
-    sidePicker.tooltip_text = 'Screen side';
-    sidePicker.selected = SIDES.indexOf(loadState().side);
-    sidePicker.connect('notify::selected', () => {
-        const side = SIDES[sidePicker.selected];
+    const island = new Adw.PreferencesGroup({title: 'Island'});
+    const sideRow = new Adw.ComboRow({title: 'Screen edge', subtitle: 'You can also drag the island to another edge',
+        model: Gtk.StringList.new(['Left edge', 'Right edge', 'Top edge']), selected: SIDES.indexOf(loadState().side)});
+    sideRow.connect('notify::selected', () => {
+        const side = SIDES[sideRow.selected];
         if (side && side !== loadState().side)
             saveState({...loadState(), side});
     });
-    win.connect('notify::is-active', () => { sidePicker.selected = SIDES.indexOf(loadState().side); });
-    sidePicker.valign = Gtk.Align.CENTER;
-    const island = new Adw.PreferencesGroup({title: 'Island'});
-    const sideRow = new Adw.ActionRow({title: 'Screen edge', subtitle: 'You can also drag the island to another edge'});
-    sideRow.add_suffix(sidePicker);
+    win.connect('notify::is-active', () => { sideRow.selected = SIDES.indexOf(loadState().side); });
     island.add(sideRow);
-
-    const preview = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6, css_classes: ['panel-preview']});
-    top.add(preview);
     const shortcutGroup = new Adw.PreferencesGroup({title: 'Keyboard'});
     style.connect('notify::dark', restyle);
 
-    function refreshPreview() {
-        while (preview.get_first_child())
-            preview.remove(preview.get_first_child()!);
-        const tabs = shown().filter(a => TYPES[a.type].card);
-        if (config.clipboard)
-            tabs.push({type: 'clipboard', name: 'Clipboard', icon: 'history'});
-        const actions = shown().filter(a => !TYPES[a.type].card);
-        for (const [list, isTab] of [[tabs, true], [actions, false]]) {
-            if (!list.length)
-                continue;
-            if (!isTab && tabs.length)
-                preview.append(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
-            const flow = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, homogeneous: isTab,
-                min_children_per_line: 1, max_children_per_line: 7, column_spacing: 3,
-                halign: isTab ? Gtk.Align.FILL : Gtk.Align.START,
-                css_classes: [isTab ? 'preview-tabs' : 'preview-actions']});
-            for (const a of list) {
-                const content = new Gtk.Box({orientation: isTab ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL,
-                    spacing: isTab ? 3 : 7, halign: Gtk.Align.CENTER});
-                content.append(iconWidget(a.icon, isTab ? 20 : 16));
-                content.append(new Gtk.Label({label: a.name, ellipsize: Pango.EllipsizeMode.END, max_width_chars: 16}));
-                const button = new Gtk.Button({child: content, tooltip_text: a.name, css_classes: ['flat']});
-                button.connect('clicked', () => {
-                    if (a.type === 'clipboard') {
-                        show('media');
-                        clipboardRow.grab_focus();
-                    }
-                    else
-                        edit(a);
-                });
-                flow.append(button);
-            }
-            preview.append(flow);
-        }
-        if (!tabs.length && !actions.length)
-            preview.append(new Gtk.Label({label: 'Enable a feature or action to preview your panel.', wrap: true}));
-    }
-
     const onTab = new Adw.PreferencesGroup({title: 'Feature tabs'});
-    const quick = new Adw.PreferencesGroup({title: 'Quick actions'});
-    const noQuick = new Adw.ActionRow({title: 'No quick actions', subtitle: 'Use the plus button to add one'});
+    const quick = new Adw.PreferencesGroup({title: 'Quick actions', description: 'Buttons along the bottom of the panel'});
+    const projectsGroup = new Adw.PreferencesGroup({title: 'Projects'});
+    const addAction = () => editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, (a, old) => {
+        if (old)
+            old.enabled = false;
+        config.actions.unshift({...a, enabled: true});
+        changed();
+    }, shown().length >= MAX_ACTIONS ? shown() : []);
+    const noQuick = new Adw.ActionRow({title: 'No quick actions yet', subtitle: 'Open an app, a folder or a link, or run a command'});
+    const addFirst = new Gtk.Button({label: 'Add', valign: Gtk.Align.CENTER});
+    addFirst.connect('clicked', addAction);
+    noQuick.add_suffix(addFirst);
     quick.add(noQuick);
-    const more = new Adw.PreferencesGroup({title: 'Turned off', description: 'Switch on what you want to use'});
     const edit = a => editAction(win, a, n => { config.actions[config.actions.indexOf(a)] = n; changed(); });
-    quick.header_suffix = iconButton('plus', 'Add your own action', () =>
-        editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, (a, old) => {
-            if (old)
-                old.enabled = false;
-            config.actions.unshift({...a, enabled: true});
-            changed();
-        }, shown().length >= MAX_ACTIONS ? shown() : []));
+    quick.header_suffix = iconButton('plus', 'Add a quick action', addAction);
     let rows: [Adw.PreferencesGroup, Gtk.Widget][] = [];
-    const makeRow = (a, i, list) => {
+    let dragged: Action | null = null;
+    const sameKind = (x: Action, y: Action) => Boolean(TYPES[x.type].card) === Boolean(TYPES[y.type].card);
+    const placeAt = (a: Action, target: Action) => {
+        const from = config.actions.indexOf(a), to = config.actions.indexOf(target);
+        config.actions.splice(from, 1);
+        config.actions.splice(config.actions.indexOf(target) + (from < to ? 1 : 0), 0, a);
+        changed();
+    };
+    const makeRow = (a: Action, i: number, list: Action[]) => {
         const row = new Adw.ActionRow({title: a.name, subtitle: TYPES[a.type].label, use_markup: false,
             subtitle_lines: 1, activatable: true, tooltip_text: a.value || null});
+        const actions = new Gio.SimpleActionGroup(), menu = new Gio.Menu();
+        const item = (label: string, id: string, run: () => void) => {
+            const act = new Gio.SimpleAction({name: id});
+            act.connect('activate', run);
+            actions.add_action(act);
+            menu.append(label, `row.${id}`);
+        };
         row.add_prefix(iconWidget(a.icon, 20));
+        const handle = new Gtk.Image({icon_name: 'list-drag-handle-symbolic', css_classes: ['dim-label'],
+            tooltip_text: a.enabled ? 'Drag to reorder' : null, opacity: a.enabled ? 1 : 0});
+        row.add_prefix(handle);
         if (a.enabled) {
-            const swap = other => () => {
+            const drag = new Gtk.DragSource({actions: Gdk.DragAction.MOVE});
+            drag.connect('prepare', () => {
+                dragged = a;
+                return Gdk.ContentProvider.new_for_value(a.name);
+            });
+            drag.connect('drag-begin', source => source.set_icon(new Gtk.WidgetPaintable({widget: row}), 24, 20));
+            drag.connect('drag-end', () => { dragged = null; });
+            row.add_controller(drag);
+            const drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE);
+            drop.connect('drop', () => {
+                const from = dragged;
+                if (!from || from === a || !from.enabled || !sameKind(from, a))
+                    return false;
+                GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { placeAt(from, a); return GLib.SOURCE_REMOVE; });
+                return true;
+            });
+            row.add_controller(drop);
+            const swap = (other: Action) => () => {
                 const [x, y] = [config.actions.indexOf(a), config.actions.indexOf(other)];
                 [config.actions[x], config.actions[y]] = [other, a];
                 changed();
             };
-            row.add_suffix(iconButton('chevron-up', 'Move up', swap(list[i - 1]), i > 0));
-            row.add_suffix(iconButton('chevron-down', 'Move down', swap(list[i + 1]), i < list.length - 1));
-        } else if (!TYPES[a.type].card) {
-            row.add_suffix(iconButton('trash', 'Delete', () => { config.actions.splice(config.actions.indexOf(a), 1); changed(); }));
+            if (i > 0)
+                item('Move up', 'up', swap(list[i - 1]));
+            if (i < list.length - 1)
+                item('Move down', 'down', swap(list[i + 1]));
         }
+        item('Edit', 'edit', () => edit(a));
+        if (!TYPES[a.type].card)
+            item('Delete', 'delete', () => { config.actions.splice(config.actions.indexOf(a), 1); changed(); });
+        row.insert_action_group('row', actions);
+        const more = new Gtk.MenuButton({icon_name: 'view-more-symbolic', menu_model: menu, valign: Gtk.Align.CENTER,
+            css_classes: ['flat'], tooltip_text: 'More'});
+        more.update_property([Gtk.AccessibleProperty.LABEL], [`More for ${a.name}`]);
+        row.add_suffix(more);
         const full = !a.enabled && shown().length >= MAX_ACTIONS;
         if (full) {
             row.add_suffix(iconButton('plus', 'Replace an item in the panel', () =>
@@ -312,6 +316,7 @@ switch:checked > slider { background: ${paper}; }
                 }, shown())));
         } else {
             const on = new Gtk.Switch({active: a.enabled, valign: Gtk.Align.CENTER, tooltip_text: 'Show in the panel'});
+            on.update_property([Gtk.AccessibleProperty.LABEL], [`Show ${a.name} in the panel`]);
             on.connect('notify::active', () => {
                 a.enabled = on.active;
                 GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => { changed(); return GLib.SOURCE_REMOVE; });
@@ -324,17 +329,16 @@ switch:checked > slider { background: ${paper}; }
     const changed = () => { save(); refresh(); };
     const refresh = () => {
         rows.forEach(([g, r]) => g.remove(r));
-        const inGroup = (group: Adw.PreferencesGroup, list: Action[]) => list.map((a, i): [Adw.PreferencesGroup, Gtk.Widget] => [group, makeRow(a, i, list)]);
-        const off = config.actions.filter(a => !a.enabled);
-        const enabled = shown();
-        const enabledQuick = enabled.filter(a => !TYPES[a.type].card);
-        onTab.description = `${enabled.length} of ${MAX_ACTIONS} slots used`;
-        rows = [...inGroup(onTab, enabled.filter(a => TYPES[a.type].card)),
-            ...inGroup(quick, enabledQuick), ...inGroup(more, off)];
+        const inGroup = (group: Adw.PreferencesGroup, list: Action[]) =>
+            list.map((a, i): [Adw.PreferencesGroup, Gtk.Widget] => [group, makeRow(a, i, list)]);
+        const cards = config.actions.filter(a => TYPES[a.type].card), quicks = config.actions.filter(a => !TYPES[a.type].card);
+        const on = (l: Action[]) => l.filter(a => a.enabled), off = (l: Action[]) => l.filter(a => !a.enabled);
+        onTab.description = `${shown().length} of ${MAX_ACTIONS} places in the panel used, quick actions included`;
+        rows = [...inGroup(onTab, on(cards)), ...off(cards).map((a): [Adw.PreferencesGroup, Gtk.Widget] => [onTab, makeRow(a, 0, [a])]),
+            ...inGroup(quick, on(quicks)), ...off(quicks).map((a): [Adw.PreferencesGroup, Gtk.Widget] => [quick, makeRow(a, 0, [a])])];
         rows.forEach(([g, r]) => g.add(r));
-        noQuick.visible = enabledQuick.length === 0;
-        more.visible = off.length > 0;
-        refreshPreview();
+        noQuick.visible = quicks.length === 0;
+        projectsGroup.visible = cards.some(a => a.type === 'projects');
     };
     refresh();
 
@@ -354,73 +358,27 @@ switch:checked > slider { background: ${paper}; }
         into.add(row);
         return row;
     };
-    const appearanceStyle = new Adw.PreferencesGroup({title: 'Style'});
-    const themeChoices = new Gtk.Box({spacing: 8, homogeneous: true, margin_top: 10, margin_bottom: 10,
-        margin_start: 10, margin_end: 10});
-    let firstTheme: Gtk.ToggleButton | undefined;
-    for (const id of THEMES) {
-        const title = {system: 'System', light: 'Light', dark: 'Dark'}[id];
-        const card = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6});
-        const sample = new Gtk.DrawingArea({content_height: 56});
-        sample.set_draw_func((_widget, cr, w, h) => {
-            const bg = new Cairo.LinearGradient(0, 0, w, h);
-            bg.addColorStopRGB(0, 0.22, 0.25, 0.39);
-            bg.addColorStopRGB(1, 0.25, 0.49, 0.48);
-            cr.setSource(bg);
-            cr.paint();
-            const miniature = (side, light, x) => {
-                const [hx, hy] = hubSpot(side);
-                cr.save();
-                cr.translate(w * x, h / 2);
-                cr.scale(0.27, 0.27);
-                cr.translate(-hx, -hy);
-                cr.pushGroup();
-                setTheme(null);
-                draw(cr, {side, light});
-                cr.popGroupToSource();
-                cr.paint();
-                cr.restore();
-            };
-            if (id === 'system')
-                miniature('left', true, 0.3);
-            miniature('right', id === 'light', id === 'system' ? 0.7 : 0.5);
-            cr.$dispose();
-        });
-        card.append(sample);
-        card.append(new Gtk.Label({label: title}));
-        const button = new Gtk.ToggleButton({child: card, active: config.theme === id, css_classes: ['theme-choice']});
-        if (firstTheme)
-            button.set_group(firstTheme);
-        firstTheme ??= button;
-        button.connect('toggled', () => {
-            if (button.active) {
-                config.theme = id;
-                save();
-                applyTheme();
-            }
-        });
-        themeChoices.append(button);
-    }
-    appearanceStyle.add(new Adw.PreferencesRow({title: 'Theme', child: themeChoices, activatable: false}));
-
-    const islandPreview = new Gtk.DrawingArea({content_height: 128, margin_top: 8, css_classes: ['panel-preview']});
+    const islandPreview = new Gtk.DrawingArea({content_height: 210, margin_top: 8, css_classes: ['panel-preview']});
     islandPreview.set_draw_func((_widget, cr, w, h) => {
         const surface = win.get_surface();
         const monitor = surface ? win.get_display().get_monitor_at_surface(surface) : null;
-        const scale = 0.40 * islandScale(config, monitor?.get_geometry());
-        const side = SIDES[sidePicker.selected] ?? 'right', [x, y] = hubSpot(side);
+        const side = SIDES[sideRow.selected] ?? 'right', [x, y] = hubSpot(side);
+        const scale = Math.min(0.85 * islandScale(config, monitor?.get_geometry()), side === 'top' ? Infinity : (h - 16) / 240);
         const inset = 27 * scale;
         cr.translate(side === 'left' ? inset : side === 'right' ? w - inset : w / 2, side === 'top' ? inset : h / 2);
         cr.scale(scale, scale);
         cr.translate(-x, -y);
         cr.pushGroup();
         setTheme(chosenTheme(config.colors));
-        draw(cr, {side, light: !style.dark});
+        draw(cr, {side, light: false, live: SAMPLE_LIVE});
         cr.popGroupToSource();
         cr.paint();
         cr.$dispose();
     });
     island.add(islandPreview);
+    const faceRow = new Adw.SwitchRow({title: 'Face when idle', subtitle: 'When there is nothing to show, the island has a small face that blinks',
+        active: config.face !== false});
+    faceRow.connect('notify::active', () => { config.face = faceRow.active; save(); });
     const sizeRow = new Adw.ActionRow({title: 'Custom size', subtitle: config.sizePercent + '%'});
     const slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, MIN_SIZE_PERCENT, MAX_SIZE_PERCENT, 1);
     slider.set_size_request(105, -1);
@@ -446,8 +404,8 @@ switch:checked > slider { background: ${paper}; }
         save();
     });
     island.add(sizeRow);
-    sidePicker.connect('notify::selected', () => islandPreview.queue_draw());
-    style.connect('notify::dark', () => islandPreview.queue_draw());
+    island.add(faceRow);
+    sideRow.connect('notify::selected', () => islandPreview.queue_draw());
     into = look;
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
@@ -457,39 +415,9 @@ switch:checked > slider { background: ${paper}; }
         v => { config.songMessage = v; save(); });
     toggle('Lyrics', 'Click the cover in Music to show the words, from lrclib.net. Only the song and artist are sent', config.lyrics,
         v => { config.lyrics = v; save(); });
-    const spotifyRow = new Adw.ExpanderRow({title: 'Like songs in Spotify', subtitle: ''});
-    const idRow = new Adw.EntryRow({title: 'Client ID of your Spotify app', text: spotify.clientId()});
-    const help = new Adw.ActionRow({title: 'How to get one', subtitle:
-        `At developer.spotify.com/dashboard create an app with the Web API and the redirect URI ${spotify.REDIRECT}, then copy its client ID here. ` +
-        'The sign-in token stays on this computer and goes only to Spotify.', subtitle_lines: 4});
-    const connectButton = new Gtk.Button({valign: Gtk.Align.CENTER});
-    const showSpotify = (message: string | null = null) => {
-        const on = spotify.connected();
-        spotifyRow.subtitle = message ?? (on ? 'Connected: a heart in the music controller saves the song' : 'Not connected');
-        connectButton.label = on ? 'Disconnect' : 'Connect';
-        connectButton.css_classes = on ? [] : ['suggested-action'];
-        idRow.sensitive = !on;
-    };
-    connectButton.connect('clicked', () => {
-        if (spotify.connected()) {
-            spotify.disconnect();
-            showSpotify();
-            return;
-        }
-        connectButton.sensitive = false;
-        showSpotify('Finish signing in in your browser…');
-        spotify.connect(idRow.text, uri => Gtk.show_uri(win, uri, Gdk.CURRENT_TIME))
-            .then(() => showSpotify(), e => showSpotify(e.message))
-            .finally(() => { connectButton.sensitive = true; });
-    });
-    spotifyRow.add_suffix(connectButton);
-    spotifyRow.add_row(idRow);
-    spotifyRow.add_row(help);
-    showSpotify();
-    musicGroup.add(spotifyRow);
     into = clipGroup;
-    const clipboardRow = toggle('Clipboard history', 'The last 50 copies; secrets marked by password managers are skipped', config.clipboard,
-        v => { config.clipboard = v; save(); refreshPreview(); });
+    toggle('Clipboard history', 'The last 50 copies; secrets marked by password managers are skipped', config.clipboard,
+        v => { config.clipboard = v; save(); });
     toggle('Keep after restart', 'Saved unencrypted in ~/.config/ledge, readable only by you. Off: only pinned items are kept',
         config.clipboardKeep, v => { config.clipboardKeep = v; save(); });
     into = look;
@@ -512,20 +440,24 @@ switch:checked > slider { background: ${paper}; }
     if (canSetShortcut) {
         shortcut.add_suffix(binding);
         shortcut.connect('activated', () => askShortcut(win, b => { setShortcut(b); showShortcut(); }));
-        shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
         showShortcut();
     }
     shortcutGroup.add(shortcut);
     const editors = EDITORS.filter(cmd => cmd === config.editor || GLib.find_program_in_path(cmd));
-    combo('Project editor', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {
+    into = projectsGroup;
+    combo('Opens in', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {
         config.editor = editors[i - 1] ?? '';
         save();
     });
 
     const colorGroup = new Adw.PreferencesGroup({title: 'Colors', description: 'Text and icons switch to dark or light to stay readable'});
     const colors = config.colors;
-    const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 11, min_children_per_line: 6,
+    const swatches = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE, max_children_per_line: 12, min_children_per_line: 6,
         column_spacing: 0, row_spacing: 4, homogeneous: true, css_classes: ['swatches']});
+    const swatchName = new Gtk.Label({xalign: 0, css_classes: ['dim-label', 'swatch-name']});
+    const names: Record<string, string> = {grey: 'Soft grey', custom: 'Your color',
+        ...Object.fromEntries(Object.entries(PRESETS).map(([id, [name]]) => [id, name]))};
+    const showName = () => { swatchName.label = names[colors.preset] ?? ''; };
     const swatch = (id, name, paint) => {
         const area = new Gtk.DrawingArea({content_width: 30, content_height: 30});
         area.set_draw_func((_w, cr, width, height) => {
@@ -535,6 +467,7 @@ switch:checked > slider { background: ${paper}; }
             cr.$dispose();
         });
         const b = new Gtk.ToggleButton({child: area, tooltip_text: name, active: colors.preset === id, css_classes: ['swatch']});
+        b.update_property([Gtk.AccessibleProperty.LABEL], [name]);
         b.connect('toggled', () => {
             if (!b.active) {
                 if (colors.preset === id)
@@ -547,6 +480,7 @@ switch:checked > slider { background: ${paper}; }
                 if (other !== b)
                     other.active = false;
             showCustom();
+            showName();
             save();
         });
         swatchButtons.push(b);
@@ -565,24 +499,22 @@ switch:checked > slider { background: ${paper}; }
         }
         cr.paint();
     };
-    swatch('grey', 'Soft grey (follows Theme)', (cr, w, h) => {
-        cr.setSourceRGB(0.965, 0.965, 0.965);
-        cr.paint();
-        cr.moveTo(w, 0);
-        cr.lineTo(w, h);
-        cr.lineTo(0, h);
-        cr.closePath();
+    swatch('grey', 'Soft grey', (cr) => {
         cr.setSourceRGB(0.15, 0.15, 0.15);
-        cr.fill();
+        cr.paint();
     });
     for (const [id, [name, list]] of Object.entries(PRESETS))
         swatch(id, name, (cr, w, h) => fill(cr, list.map(rgb), w, h));
-    const customSwatch = swatch('custom', 'Your colors', (cr, w, h) => {
-        fill(cr, (colors.gradient ? colors.custom : colors.custom.slice(0, 1)).map(rgb), w, h, DIRECTIONS[colors.direction]);
+    const customSwatch = swatch('custom', 'Your color', (cr, w, h) => {
+        fill(cr, [rgb(colors.custom[0])], w, h);
         const c = rgb(colors.custom[0]), dark = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.55;
         paintIcon(cr, 'palette', w / 2, h / 2, 16, dark ? [0.14, 0.14, 0.14] : [0.96, 0.96, 0.96], 1);
     });
-    colorGroup.add(new Adw.PreferencesRow({child: swatches, activatable: false, title: 'Colors'}));
+    const swatchBox = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
+    swatchBox.append(swatches);
+    swatchBox.append(swatchName);
+    showName();
+    colorGroup.add(new Adw.PreferencesRow({child: swatchBox, activatable: false, title: 'Colors'}));
 
     const pickColor = (title, index) => {
         const rgba = new Gdk.RGBA();
@@ -592,8 +524,6 @@ switch:checked > slider { background: ${paper}; }
             const c = button.rgba;
             colors.custom[index] = toHex([c.red, c.green, c.blue]);
             islandPreview.queue_draw();
-            if (colors.custom.length < 2)
-                colors.custom[1] = colors.custom[0];
             customSwatch.queue_draw();
             save();
         });
@@ -603,19 +533,8 @@ switch:checked > slider { background: ${paper}; }
         return row;
     };
     const firstRow = pickColor('Color', 0);
-    const gradientRow = new Adw.SwitchRow({title: 'Gradient', subtitle: 'Blend into a second color', active: colors.gradient});
-    colorGroup.add(gradientRow);
-    const secondRow = pickColor('Second color', 1);
-    const directions = Object.keys(DIRECTIONS);
-    const directionRow = new Adw.ComboRow({title: 'Direction', model: Gtk.StringList.new(['Across', 'Down', 'Diagonal']),
-        selected: directions.indexOf(colors.direction)});
-    directionRow.connect('notify::selected', () => { colors.direction = directions[directionRow.selected]; customSwatch.queue_draw(); islandPreview.queue_draw(); save(); });
-    colorGroup.add(directionRow);
-    gradientRow.connect('notify::active', () => { colors.gradient = gradientRow.active; showCustom(); customSwatch.queue_draw(); islandPreview.queue_draw(); save(); });
     function showCustom() {
-        const on = colors.preset === 'custom';
-        firstRow.visible = gradientRow.visible = on;
-        secondRow.visible = directionRow.visible = on && colors.gradient;
+        firstRow.visible = colors.preset === 'custom';
     }
     showCustom();
     const musicRow = new Adw.SwitchRow({title: 'Follow the music', subtitle: 'While a song plays, colors come from its cover (needs Music)',
@@ -623,21 +542,30 @@ switch:checked > slider { background: ${paper}; }
     musicRow.connect('notify::active', () => { colors.music = musicRow.active; save(); });
     colorGroup.add(musicRow);
 
+    let claudeRow: Adw.ActionRow | null = null;
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
-    const about = {claude: 'Limits (see below) and tokens', codex: '5-hour and weekly limits, plus tokens, from its logs',
+    const about = {claude: 'Limits and tokens', codex: '5-hour and weekly limits, plus tokens, from its logs',
         antigravity: 'Limits, from its own agy /usage command every 15 minutes', copilot: 'Tokens, from the Copilot CLI',
         cursor: 'Monthly limit. Sends your Cursor login token to Cursor’s own server',
         opencode: 'Tokens, from its database'};
+    const setUp = new Gtk.Button({label: 'Set up', valign: Gtk.Align.CENTER, tooltip_text: 'Show Claude’s 5-hour and weekly limits'});
     for (const [id, name] of Object.entries(PROVIDERS)) {
-        const r = new Adw.SwitchRow({title: name, subtitle: about[id], active: !config.aiOff.includes(id)});
+        const sw = new Gtk.Switch({active: !config.aiOff.includes(id), valign: Gtk.Align.CENTER});
+        sw.update_property([Gtk.AccessibleProperty.LABEL], [`Show ${name}`]);
+        const r = new Adw.ActionRow({title: name, subtitle: about[id], activatable_widget: sw});
         r.add_prefix(iconWidget(id, 20));
-        r.connect('notify::active', () => {
-            config.aiOff = r.active ? config.aiOff.filter(k => k !== id) : [...config.aiOff, id];
+        if (id === 'claude')
+            r.add_suffix(setUp);
+        r.add_suffix(sw);
+        sw.connect('notify::active', () => {
+            config.aiOff = sw.active ? config.aiOff.filter(k => k !== id) : [...config.aiOff, id];
             save();
         });
         tools.add(r);
-        if (id === 'claude')
+        if (id === 'claude') {
             opened.providerRow = r;
+            claudeRow = r;
+        }
     }
 
     const ai = new Adw.PreferencesGroup({title: 'AI limits'});
@@ -645,7 +573,8 @@ switch:checked > slider { background: ${paper}; }
         active: config.warnings});
     warn.connect('notify::active', () => { config.warnings = warn.active; save(); });
     ai.add(warn);
-    const explain = 'Adds a status line script to Claude Code. Your current one keeps working, and settings.json is backed up.';
+    const explain = 'Adds a status line script to Claude Code, keeping yours and backing up settings.json';
+    let claudeError: string | null = null;
     const claude = new Adw.SwitchRow({title: 'Show Claude percentage', active: getClaudeLimits(), sensitive: hasClaude(),
         subtitle: hasClaude() ? explain : 'Claude Code was not found on this computer'});
     claude.connect('notify::active', () => {
@@ -653,20 +582,68 @@ switch:checked > slider { background: ${paper}; }
             return;
         try {
             setClaudeLimits(claude.active);
+            claudeError = null;
             claude.subtitle = explain;
         } catch (e) {
+            claudeError = e.message;
             claude.subtitle = e.message;
             claude.active = getClaudeLimits();
         }
     });
     ai.add(claude);
+    setUp.connect('clicked', () => { claude.active = true; });
+    const syncClaude = () => {
+        const on = getClaudeLimits();
+        setUp.visible = hasClaude() && !on;
+        if (claudeRow)
+            claudeRow.subtitle = claudeError ? `Could not set up: ${claudeError}`
+                : on || !hasClaude() ? about.claude : 'Tokens. Set up to see its 5-hour and weekly limits';
+    };
+    claude.connect('notify::active', syncClaude);
+    syncClaude();
+    into = ai;
+    const showRow = combo('Island shows', ['Most used limit', '5-hour limit', 'Weekly limit'],
+        Math.max(0, AI_SHOW.indexOf(config.aiShow)), i => { config.aiShow = AI_SHOW[i]; save(); });
+    showRow.subtitle = 'A tool without that limit shows its highest one';
+
+    const aboutGroup = new Adw.PreferencesGroup({title: 'Ledge', description: 'Your dev status, on the edge of the screen'});
+    const version = VERSION.startsWith('@') ? 'Development build' : VERSION;
+    aboutGroup.add(new Adw.ActionRow({title: 'Version', subtitle: version}));
+    const report = () => [`Ledge ${version}`, GLib.get_os_info('PRETTY_NAME') ?? 'Unknown Linux',
+        `Desktop: ${GLib.getenv('XDG_CURRENT_DESKTOP') ?? 'unknown'}`, `Session: ${GLib.getenv('XDG_SESSION_TYPE') ?? 'unknown'}`,
+        `Placement: ${placement}`, `GTK ${Gtk.MAJOR_VERSION}.${Gtk.MINOR_VERSION}.${Gtk.MICRO_VERSION}, ` +
+        `libadwaita ${Adw.MAJOR_VERSION}.${Adw.MINOR_VERSION}.${Adw.MICRO_VERSION}`].join('\n');
+    const copyRow = new Adw.ActionRow({title: 'Details for a bug report',
+        subtitle: 'Version, distribution, desktop and session. Nothing personal'});
+    const copyButton = new Gtk.Button({label: 'Copy', valign: Gtk.Align.CENTER});
+    copyButton.connect('clicked', () => {
+        copyButton.get_clipboard().set(report());
+        copyButton.label = 'Copied';
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1600, () => { copyButton.label = 'Copy'; return GLib.SOURCE_REMOVE; });
+    });
+    copyRow.add_suffix(copyButton);
+    aboutGroup.add(copyRow);
+    const issues = new Adw.ActionRow({title: 'Report a bug', subtitle: 'Opens the issues page on GitHub', activatable: true});
+    issues.add_suffix(iconWidget('external-link', 16));
+    issues.connect('activated', () => Gtk.show_uri(win, ISSUES, Gdk.CURRENT_TIME));
+    aboutGroup.add(issues);
+    const welcomeRow = new Adw.ActionRow({title: 'Welcome', subtitle: 'Show the first-run tips on Home again'});
+    const welcomeButton = new Gtk.Button({label: 'Show again', valign: Gtk.Align.CENTER});
+    welcomeButton.connect('clicked', () => {
+        setWelcomed(false);
+        welcomeButton.label = 'Done';
+        welcomeButton.sensitive = false;
+    });
+    welcomeRow.add_suffix(welcomeButton);
+    aboutGroup.add(welcomeRow);
 
     const SECTIONS: [string, string, string, Gtk.Widget[]][] = [
-        ['features', 'Features', 'layout-grid', [top, onTab, quick, more]],
-        ['appearance', 'Appearance', 'palette', [appearanceStyle, island, colorGroup]],
+        ['features', 'Features', 'layout-grid', [onTab, quick, projectsGroup]],
+        ['appearance', 'Appearance', 'palette', [island, colorGroup]],
         ['behavior', 'Behavior', 'zap', [look, shortcutGroup]],
         ['media', 'Music and clipboard', 'music', [musicGroup, clipGroup]],
         ['ai', 'AI usage', 'ai-brain', [tools, ai]],
+        ['about', 'About', 'help-about-symbolic', [aboutGroup]],
     ];
     const stack = new Gtk.Stack({transition_type: Gtk.StackTransitionType.CROSSFADE, transition_duration: 120});
     for (const [id, , , groups] of SECTIONS) {
@@ -680,7 +657,7 @@ switch:checked > slider { background: ${paper}; }
     const list = new Gtk.ListBox({css_classes: ['navigation-sidebar'], vexpand: true});
     for (const [id, title, icon] of SECTIONS) {
         const line = new Gtk.Box({spacing: 10});
-        line.append(iconWidget(icon, 16));
+        line.append(icon.endsWith('-symbolic') ? new Gtk.Image({icon_name: icon}) : iconWidget(icon, 16));
         line.append(new Gtk.Label({label: title, xalign: 0}));
         list.append(new Gtk.ListBoxRow({child: line}));
     }
@@ -712,6 +689,7 @@ switch:checked > slider { background: ${paper}; }
     return {win, editAction};
 }
 
+Gtk.Window.set_default_icon_name(APP_ID);
 const app = new Adw.Application({application_id: `${APP_ID}.Settings`,
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (GLib.getenv('LEDGE_SHOT') ? Gio.ApplicationFlags.NON_UNIQUE : 0)});
 app.connect('activate', () => {
@@ -740,8 +718,9 @@ app.connect('activate', () => {
 });
 app.connect('command-line', (_app, cmd) => {
     app.activate();
-    if (cmd.get_arguments().includes('appearance'))
-        opened.showSection?.('appearance');
+    const section = ['features', 'appearance', 'behavior', 'media', 'ai', 'about'].find(id => cmd.get_arguments().includes(id));
+    if (section)
+        opened.showSection?.(section);
     if (cmd.get_arguments().includes('providers')) {
         const win = app.active_window;
         if (!win)

@@ -247,7 +247,53 @@ export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, 
     cr.restore();
 }
 
-function drawIdle(cr, side, live, depth, theme, opacity) {
+export type Face = {blink?: number, lookX?: number, lookY?: number, mood?: string, bounce?: number, z?: number};
+export function drawFace(cr, x, y, theme, opacity, f: Face = {}) {
+    const mood = f.mood ?? 'idle', blink = f.blink ?? 0, cy = y - (f.bounce ?? 0);
+    const dx = (f.lookX ?? 0) * 2.6, dy = (f.lookY ?? 0) * 2;
+    grey(cr, theme.ink, opacity);
+    cr.setLineCap(1);
+    for (const side of [-1, 1]) {
+        const ex = x + side * 6 + dx, ey = cy - 2 + dy;
+        if (mood === 'happy') {
+            cr.setLineWidth(2.4);
+            cr.arc(ex, ey + 2, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+            cr.stroke();
+        } else if (mood === 'sleep' || blink > 0.7) {
+            cr.setLineWidth(2.2);
+            cr.moveTo(ex - 3, ey + 1);
+            cr.lineTo(ex + 3, ey + 1);
+            cr.stroke();
+        } else {
+            const h = (mood === 'worried' ? 6 : mood === 'hover' ? 10 : 9) * (1 - blink);
+            roundRect(cr, ex - 2.6, ey - h / 2, 5.2, Math.max(2, h), 2.6);
+            cr.fill();
+            if (mood === 'worried') {
+                cr.setLineWidth(1.6);
+                cr.moveTo(ex - 3.4 * side, ey - 7);
+                cr.lineTo(ex + 3 * side, ey - 5);
+                cr.stroke();
+            }
+        }
+    }
+    if (mood === 'hover' || mood === 'happy') {
+        cr.setLineWidth(1.8);
+        cr.arc(x + dx, cy + 5 + dy, 3, Math.PI * 0.15, Math.PI * 0.85);
+        cr.stroke();
+    }
+    if (mood === 'sleep' && (f.z ?? 0) > 0) {
+        const zx = x + 11, zy = cy - 9 - 4 * (f.z ?? 0);
+        grey(cr, theme.ink, opacity * (1 - 0.6 * (f.z ?? 0)));
+        cr.setLineWidth(1.4);
+        cr.moveTo(zx, zy);
+        cr.lineTo(zx + 4, zy);
+        cr.lineTo(zx, zy + 4);
+        cr.lineTo(zx + 4, zy + 4);
+        cr.stroke();
+    }
+}
+
+function drawIdle(cr, side, live, depth, theme, opacity, face: Face | false = {}) {
     const [x, cy] = toWindow(side, W - depth / 2, CY);
     if (live && side === 'top') {
         liveRow(cr, live, x, cy, theme, opacity);
@@ -261,6 +307,8 @@ function drawIdle(cr, side, live, depth, theme, opacity) {
             cr.moveTo(x - e.xAdvance / 2, y + 28);
             cr.showText(str);
         });
+    } else if (face) {
+        drawFace(cr, x, cy, theme, opacity, face);
     } else {
         paintIcon(cr, 'zap', x, cy, 23, [theme.ink, theme.ink, theme.ink], opacity);
     }
@@ -307,7 +355,7 @@ export function draw(cr, s) {
     const message = s.message ?? 0;
     const idle = (1 - (s.hide ?? 0)) * clamp01(1 - message * 3);
     if (idle > 0)
-        drawIdle(cr, s.side, s.live, shape[0], theme, idle);
+        drawIdle(cr, s.side, s.live, shape[0], theme, idle, s.face ?? {});
     const said = clamp01(message * 2 - 1);
     if (said > 0 && s.note) {
         const x = onTop ? CY - shape[1] / 2 : left ? 0 : W - shape[0], mid = onTop ? shape[0] / 2 : CY;

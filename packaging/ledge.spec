@@ -43,5 +43,6 @@ rm -rf %{buildroot}%{_datadir}/licenses/ledge # %%license puts them there
 %{_bindir}/ledge
 %{_datadir}/ledge/
 %{_datadir}/applications/dev.kaleabcodes.Ledge.desktop
+%{_datadir}/applications/dev.kaleabcodes.Ledge.Settings.desktop
 %{_datadir}/icons/hicolor/scalable/apps/dev.kaleabcodes.Ledge.svg
 %{_datadir}/metainfo/dev.kaleabcodes.Ledge.metainfo.xml

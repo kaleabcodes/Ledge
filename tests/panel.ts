@@ -1,10 +1,12 @@
 import Gtk from 'gi://Gtk?version=3.0';
 import Gdk from 'gi://Gdk?version=3.0';
+import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import GLib from 'gi://GLib';
+import Cairo from 'cairo';
 import {Panel} from '../src/panel.js';
 import {CARDS} from '../src/cards.js';
 import {ClipboardHistory} from '../src/clipboard.js';
-import {loadConfig} from '../src/config.js';
+import {loadConfig, setWelcomed, welcomed} from '../src/config.js';
 
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR to an empty directory');
@@ -18,29 +20,169 @@ function widgets(root) {
 const button = name => widgets(p.area).find(w => w instanceof Gtk.Button && (w.label === name || w.tooltip_text === name));
 const labels = () => widgets(p.area).filter(w => w instanceof Gtk.Label).map(w => w.label);
 let state = 'loading', rows = [], providerPage;
+let tiles = [];
+let coverPath: string | null = null, position = 60e6;
+const seeks = [];
+const song = {name: 'x', identity: 'Fake', status: 'Playing', meta: {title: 'Lame Bora', artist: 'Teddy Afro', length: 478e6}, CanSeek: true, played: false};
+const media: any = {current: song, list: [song], cover: () => coverPath, position: () => position,
+    syncPosition() {}, seek(at, player) { seeks.push({at, player}); }, playPause() { song.played = true; }};
+function picture(color: number) {
+    const pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 40, 40);
+    pixbuf.fill(color);
+    return pixbuf;
+}
+function sample(widget: Gtk.Widget, x: number, y: number, width = 1, height = 1) {
+    const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, width, height);
+    const cr = new Cairo.Context(surface);
+    cr.translate(-x, -y);
+    widget.draw(cr);
+    cr.$dispose();
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, width, height);
+}
+const fixtureDir = GLib.getenv('LEDGE_CONFIG_DIR')!;
+GLib.mkdir_with_parents(fixtureDir, 0o700);
+const png = `${fixtureDir}/cover.png`;
+picture(0xd02020ff).savev(png, 'png', [], []);
+const actions = loadConfig().actions.filter(a => ['ai', 'projects', 'ports', 'docker', 'git', 'media'].includes(a.type))
+    .map(a => ({...a, enabled: true}));
+CARDS.projects = async () => ({sections: [{rows: [{title: 'Fixture project'}]}]});
+CARDS.ports = async () => ({sections: []});
+CARDS.docker = CARDS.git = async () => ({sections: []});
+CARDS.ai = async () => ({blocks: []});
 const history = new ClipboardHistory({enabled: () => true, onChange: () => p.refresh()});
 const screen = {x: 0, y: 0, width: 1280, height: 800} as Gdk.Rectangle;
 const press = (w: Gtk.Widget | undefined) => (w as Gtk.Button).clicked();
-const p = new Panel({area: screen, side: 'right', scale: 1, centerX: 1200,
-    centerY: 400, light: false, actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => rows,
-    usageState: () => state, pinned: () => [], togglePin() {}, history, clipboardOn: true,
-    onSettings: section => { providerPage = section; }, onClosed() {}});
+const panelOptions = {area: screen, side: 'right' as const, scale: 1, centerX: 1200,
+    centerY: 400, light: false, actions, aiRows: () => rows, aiTiles: () => tiles,
+    usageState: () => state, pinned: () => [], togglePin() {}, media, history, clipboardOn: true,
+    onSettings: section => { providerPage = section; }, onClosed() {}};
+let p = new Panel(panelOptions);
 const show = id => p._show(p.tabs.find(t => t.id === id));
+const featureKeys = (panel: Panel) => [...panel.focusTargets.keys()].filter(key => key.startsWith('glance:')).join();
+const homeCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_context().has_class('home-card'));
+const hasThinBar = (root: Gtk.Widget) => widgets(root).some(w => w instanceof Gtk.DrawingArea && w.height_request === 4);
+check(p.tabs[0].id === 'home' && p.view === p.tabs[0], 'Home is the first tab and opens by default');
+check(p.box.width === 600, 'the main panel is 600 px wide');
+check(!p.tabs.some(t => t.id === 'media'), 'Music has no tab when enabled');
+check(labels().includes('Checking AI usage…'), 'Home shows the AI scan loading state');
+const welcomeCard = () => homeCards(p).find(card => card.get_style_context().has_class('welcome'));
+const aiStep = () => button('AI tools: open Settings');
+check(!welcomed() && welcomeCard() && labels().includes('Hi, I’m Ledge') && p.focusTargets.has('welcome-done'),
+    'first-run Home shows the welcome and its dismiss button');
+check(aiStep() && !aiStep().get_style_context().has_class('done'), 'the welcome AI step is pending without tools');
+rows = [{icon: 'codex', title: 'Codex'}];
+p.refresh();
+check(aiStep()?.get_style_context().has_class('done') && labels().includes('Found Codex'),
+    'the welcome AI step is complete when a tool is found');
+rows = [];
+for (const [name, section] of [['Pick features', 'features'], ['AI tools', 'ai'], ['Shortcut', 'behavior']]) {
+    providerPage = undefined;
+    press(button(`${name}: open Settings`));
+    check(p.closing && providerPage === section && !welcomed(), `the welcome ${name} step closes Home and opens ${section} settings`);
+    p.destroy();
+    p = new Panel(panelOptions);
+}
+press(p.focusTargets.get('welcome-done'));
+check(welcomed() && p.view.id === 'home' && !welcomeCard() && !p.focusTargets.has('welcome-done') && !p.closing,
+    'dismissing the welcome persists and rebuilds Home');
+setWelcomed(false);
+p.refresh();
+check(welcomeCard() && p.focusTargets.has('welcome-done'), 'resetting the welcome marker brings the welcome back');
+press(p.focusTargets.get('welcome-done'));
 const focusEvent = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE) as unknown as Gdk.EventFocus;
 p.win.emit('focus-in-event', focusEvent);
 p.win.emit('focus-out-event', focusEvent);
 check(!p.closing, 'focus loss during opening leaves the panel open');
-Gtk.Settings.get_default()!.gtk_enable_animations = false;
-const still = new Panel({area: screen, side: 'right', scale: 1, centerX: 1200, centerY: 400, light: false,
-    actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => [], pinned: () => [], togglePin() {}, history,
-    clipboardOn: true, onSettings() {}, onClosed() {}});
-still.win.emit('focus-in-event', focusEvent);
-still.win.emit('focus-out-event', focusEvent);
-check(!still.closing, 'focus loss right after opening leaves the panel open without animations');
-still.destroy();
-Gtk.Settings.get_default()!.gtk_enable_animations = true;
-CARDS.projects = async () => ({sections: []});
-CARDS.ai = async () => ({blocks: []});
+history.add({type: 'text', text: '5432 copy'});
+const copy = history.items[0];
+const hasNoRecentCopies = () => !labels().includes('Recent copies') && !labels().includes(copy.text) && !button(copy.text);
+tiles = [{icon: 'codex', title: 'Codex', used: 67, value: '67%', sub: 'Resets in 1 h 15 min'}];
+p.refresh();
+const songButton = p.focusTargets.get('song'), aiButton = p.focusTargets.get('ai:codex');
+const playingCards = homeCards(p), songCard = playingCards.find(card => songButton?.is_ancestor(card)),
+    aiCard = playingCards.find(card => aiButton?.is_ancestor(card));
+check(aiButton?.tooltip_text === 'Codex: 67%\nResets in 1 h 15 min' && labels().includes('67%') &&
+    hasThinBar(aiButton), 'Home shows the AI limit bar and reset tooltip');
+const playingRow = songCard?.get_parent();
+check(playingCards.length === 2 && songCard !== aiCard && playingRow instanceof Gtk.Box &&
+    playingRow.orientation === Gtk.Orientation.HORIZONTAL && playingRow === aiCard?.get_parent() && featureKeys(p) === '',
+    'Home shows only the song and AI cards side by side');
+function seekBox() {
+    return widgets(p.focusTargets.get('song')?.get_parent()?.get_parent())
+        .find(w => w instanceof Gtk.EventBox && w.tooltip_text === 'Jump in the song') as Gtk.EventBox;
+}
+const seek = seekBox();
+check(labels().includes('Lame Bora') && labels().includes('Teddy Afro') && seek?.get_child() instanceof Gtk.DrawingArea &&
+    hasThinBar(seek), 'Home shows the song details and a thin progress bar inside the seek target');
+const times = (seek.get_parent() as Gtk.Box).get_children();
+check(times.indexOf(seek) < times.findIndex(w => widgets(w).some(child => child.label === '1:00') &&
+    widgets(w).some(child => child.label === '7:58')), 'elapsed and total times appear together below the seek bar');
+check(hasNoRecentCopies(), 'Home omits Recent copies while a song plays');
+const art = songButton instanceof Gtk.Button && songButton.get_child();
+check(songButton?.tooltip_text === 'Open the player' && art instanceof Gtk.DrawingArea &&
+    art.width_request === 72 && art.height_request === 72, 'the song focus target is the 72 px cover button');
+const title = widgets(songCard).find(w => w instanceof Gtk.Label && w.label === 'Lame Bora');
+const bars = title.get_parent().get_children().find(w => w instanceof Gtk.DrawingArea);
+check(bars?.width_request === 14 && bars.height_request === 14, 'sound bars sit next to the song title');
+await wait(350);
+const plain = sample(songCard, 9, 30).get_pixels();
+const initialBars = sample(bars, 0, 0, 14, 14).read_pixel_bytes();
+position = 61e6;
+await wait(180);
+check(!initialBars.equal(sample(bars, 0, 0, 14, 14).read_pixel_bytes()) && labels().includes('1:01'),
+    'playback animates the sound bars and updates the elapsed time');
+coverPath = png;
+p.refresh();
+await wait();
+const tintedCard = homeCards(p).find(card => card.get_style_context().has_class('home-song'));
+const tinted = sample(tintedCard, 9, 30).get_pixels();
+check(tinted[0] - tinted[1] > plain[0] - plain[1] + 8, 'the song card glow takes its color from the cover');
+function clickSeek() {
+    const target = seekBox();
+    const width = target.get_allocated_width();
+    check(width > 4, 'the seek target has an allocated width');
+    const event = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS) as Gdk.Event & {button: Gdk.EventButton};
+    event.button.x = width / 4;
+    event.button.button = 1;
+    target.emit('button-press-event', event as unknown as Gdk.EventButton);
+}
+clickSeek();
+check(seeks.length === 1 && seeks[0].at === song.meta.length / 4 && seeks[0].player === song,
+    'clicking a quarter of the way along the seek bar seeks to a quarter of the song');
+song.CanSeek = false;
+p.refresh();
+await wait();
+clickSeek();
+check(seeks.length === 1, 'the progress bar ignores seek clicks when CanSeek is false');
+delete song.CanSeek;
+p.refresh();
+await wait();
+clickSeek();
+check(seeks.length === 2 && seeks[1].at === song.meta.length / 4 && seeks[1].player === song,
+    'seek clicks work when CanSeek is unset');
+song.CanSeek = true;
+press(p.focusTargets.get('song'));
+check(p.view.id === 'media' && labels().includes('Lame Bora') && p.focusTargets.has('play'), 'the cover button opens the full player');
+press(button('Back to Home'));
+check(p.view.id === 'home' && p.focusTargets.has('song'), 'the full player back button returns Home');
+media.current = null;
+p.refresh();
+const idleCards = homeCards(p), idleAiCard = idleCards.find(card => p.focusTargets.get('ai:codex')?.is_ancestor(card)),
+    featureCard = p.focusTargets.get('glance:projects')?.get_parent(), idleRow = idleAiCard?.get_parent();
+check(!p.focusTargets.has('song') && idleCards.length === 2 && idleCards.includes(featureCard) && idleAiCard !== featureCard &&
+    idleRow instanceof Gtk.Box && idleRow.orientation === Gtk.Orientation.HORIZONTAL && idleRow === featureCard.get_parent() &&
+    featureCard instanceof Gtk.Box && featureCard.get_children().length === 3 && featureKeys(p) === 'glance:projects,glance:ports,glance:docker',
+    'Home puts AI limits beside three feature rows when there is no song');
+check(labels().includes('1h 15m'), 'Home shows a compact AI reset time when there is no song');
+await wait();
+const projectRow = p.focusTargets.get('glance:projects');
+check(projectRow?.get_parent() === featureCard && projectRow.tooltip_text === 'Open Projects' &&
+    widgets(projectRow).some(w => w instanceof Gtk.Label && w.label === 'Fixture project'),
+    'Home fills the Projects row asynchronously');
+check(hasNoRecentCopies(), 'Home omits Recent copies when there is no song');
+press(button('Open Projects'));
+check(p.view.id === 'projects', 'a Home feature row opens its panel tab');
+show('ai');
 check(labels().includes('Checking usage…'), 'AI scan has a loading state');
 state = 'ready';
 p.refresh();
@@ -53,10 +195,9 @@ p.refresh();
 press(p.focusTargets.get('codex'));
 button('‹  All providers').clicked();
 check(!p.tool && p.win.get_focus() === p.focusTargets.get('codex'), 'Back restores provider focus');
-history.add({type: 'text', text: '5432 copy'});
-const copy = history.items[0];
 let portsReady;
-const portData = {sections: [{tab: 'db', title: 'Databases', rows: [{id: 'db1', title: 'Database', tile: 'database', ports: [{port: 5432, tip: 'Port 5432', run: null}]}]}]};
+const portData = {tabs: [{id: 'db', title: 'Databases', icon: 'database'}],
+    sections: [{tab: 'db', title: 'Databases', rows: [{id: 'db1', title: 'Database', tile: 'database', ports: [{port: 5432, tip: 'Port 5432', run: null}]}]}]};
 CARDS.ports = () => new Promise(resolve => { portsReady = () => resolve(portData); });
 p._startSearch('5432');
 check(p.selectedKey === copy.id && labels().some(s => s.includes('Searching')), 'clipboard result is selectable while ports load');
@@ -67,7 +208,10 @@ CARDS.ports = async () => portData;
 p._selectResult(0);
 p.search.emit('activate');
 await wait();
-check(p.view.id === 'ports' && p.win.get_focus()?.get_style_context().has_class('selected'), 'Enter reveals the matching port row');
+const portRow = p.card?.groups?.flatMap(group => group.rows).find(row => row.id === 'db1')?.widget;
+check(p.view.id === 'ports' && p.card.tab === 'db' && portRow?.visible &&
+    portRow.get_style_context().has_class('selected') && p.win?.get_focus() === portRow,
+    'Enter reveals and focuses the matching port row');
 show('clipboard');
 p.focusTargets.get(copy.id).grab_focus();
 history.add({type: 'link', text: 'https://example.test'});
@@ -86,9 +230,79 @@ show('ai');
 button('Configure AI providers').clicked();
 check(providerPage === 'providers', 'configuration action requests provider settings');
 p.destroy();
+p = new Panel(panelOptions);
 
-const song = {name: 'x', identity: 'Fake', status: 'Playing', meta: {title: 'Lame Bora', artist: 'Teddy Afro', length: 478e6}, CanSeek: true, played: false};
-const media: any = {current: song, list: [song], cover: () => null, position: () => 60e6, syncPosition() {}, playPause() { song.played = true; }};
+const fileUris = [GLib.filename_to_uri(png, null)];
+const jpg = `${fixtureDir}/copy.jpg`;
+picture(0x20d020ff).savev(jpg, 'jpeg', [], []);
+fileUris.push(GLib.filename_to_uri(jpg, null));
+if (GdkPixbuf.Pixbuf.get_formats().some(format => format.get_name() === 'webp' && format.is_writable())) {
+    const webp = `${fixtureDir}/copy.webp`;
+    picture(0x2020d0ff).savev(webp, 'webp', [], []);
+    fileUris.push(GLib.filename_to_uri(webp, null));
+}
+const imageItems = [];
+for (let i = 0; i < 7 - fileUris.length; i++) {
+    history.add({type: 'image', image: picture(0x2020d0ff + i * 0x1000000)});
+    imageItems.unshift(history.items[0]);
+}
+for (const uri of fileUris) {
+    history.add({type: 'files', files: [uri]});
+    imageItems.unshift(history.items[0]);
+}
+history.add({type: 'files', files: fileUris});
+history.add({type: 'files', files: [GLib.filename_to_uri(`${fixtureDir}/missing.png`, null)]});
+history.add({type: 'files', files: [GLib.filename_to_uri(`${fixtureDir}/notes.txt`, null)]});
+const shotsCard = () => homeCards(p).find(card => card.get_style_context().has_class('home-shots')) as Gtk.Box;
+const shot = item => p.focusTargets.get(`shot:${item.id}`);
+function checkShots(count: number, columns: number) {
+    const grid = shotsCard()?.get_children()[0];
+    const keys = [...p.focusTargets.keys()].filter(key => key.startsWith('shot:'));
+    check(grid instanceof Gtk.Grid && keys.length === count && grid.get_children().length === count &&
+        imageItems.slice(0, count).every((item, i) => {
+            const thumbnail = shot(item);
+            const image = thumbnail instanceof Gtk.Button && thumbnail.get_child();
+            return image instanceof Gtk.DrawingArea && image.width_request === (columns === 3 ? 84 : 70) &&
+                image.height_request === (columns === 3 ? 52 : 50) &&
+                grid.get_child_at(i % columns, Math.floor(i / columns)) === thumbnail;
+        }), `Home shows the newest ${count} image thumbnails in ${columns} columns`);
+}
+media.current = song;
+show('home');
+let shotRow = shotsCard()?.get_parent();
+check(shotRow instanceof Gtk.Box && shotRow.orientation === Gtk.Orientation.HORIZONTAL &&
+    homeCards(p).length === 3 && homeCards(p).every(card => card.get_parent() === shotRow) &&
+    !shotRow.query_child_packing(shotsCard())[0] && featureKeys(p) === '',
+    'playing Home puts the song, AI and non-expanding image cards in one row');
+checkShots(4, 2);
+media.current = null;
+p.refresh();
+shotRow = shotsCard()?.get_parent();
+check(shotRow instanceof Gtk.Box && shotRow.orientation === Gtk.Orientation.HORIZONTAL &&
+    homeCards(p).length === 2 && p.focusTargets.get('ai:codex')?.is_ancestor(shotRow) &&
+    !p.focusTargets.has('song') && featureKeys(p) === '', 'idle Home puts images beside AI in place of the features card');
+checkShots(6, 3);
+const pngItem = imageItems.find(item => item.files?.[0] === fileUris[0]);
+let copied;
+history.copy = item => { copied = item; };
+press(shot(pngItem));
+check(copied === pngItem && p.closing, 'clicking a thumbnail copies its original clipboard item and closes Home');
+await wait(350);
+check(!p.win, 'Home finishes closing after the copy');
+
+Gtk.Settings.get_default()!.gtk_enable_animations = false;
+const still = new Panel({...panelOptions, actions: actions.filter(a => a.type !== 'ai'), clipboardOn: false});
+const stillCards = homeCards(still), [stillCard] = stillCards;
+check(stillCards.length === 1 && stillCard instanceof Gtk.Box && stillCard.get_children().length === 4 &&
+    featureKeys(still) === 'glance:projects,glance:ports,glance:docker,glance:git',
+    'Home shows a single card with four feature rows when AI is off and there is no song');
+still.win.emit('focus-in-event', focusEvent);
+still.win.emit('focus-out-event', focusEvent);
+check(!still.closing, 'focus loss right after opening leaves the panel open without animations');
+still.destroy();
+Gtk.Settings.get_default()!.gtk_enable_animations = true;
+
+media.current = song;
 const m = new Panel({area: screen, side: 'right', scale: 1, centerX: 1200,
     centerY: 400, light: false, actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => [],
     pinned: () => [], togglePin() {}, history, clipboardOn: true, media, only: 'media', onSettings() {}, onClosed() {}});
@@ -110,4 +324,17 @@ check(m.win && m.t === 1 && m.content.opacity === 1, 'reversed animation fully r
 Gtk.Settings.get_default()!.gtk_enable_animations = false;
 m.close();
 check(!m.win, 'disabled animations close immediately');
+
+let finishGlance;
+CARDS.note = () => new Promise(resolve => { finishGlance = resolve; });
+const glancePanel = new Panel({...panelOptions, actions: []});
+const gen = glancePanel._homeGen;
+const values = [];
+glancePanel._glanceValue({type: 'note'}, gen, text => values.push(text));
+check(values.join() === '…' && finishGlance, 'a pending glance shows a placeholder');
+glancePanel.destroy();
+finishGlance({text: 'Late note'});
+await wait();
+check(!glancePanel.win && glancePanel._homeGen === gen + 1 && values.join() === '…',
+    'destroying the panel invalidates Home and suppresses the pending glance update');
 

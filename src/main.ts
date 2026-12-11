@@ -19,18 +19,18 @@ if (!layerWorks()) {
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, ai, checkServers, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
 const {Media, clock, shared} = await import('./media.js');
 const {setTheme} = await import('./draw.js');
 const {chosenTheme, coverTheme} = await import('./colors.js');
-const {APP_ID, loadState, saveState} = await import('./config.js');
+const {APP_ID, loadState, saveState, welcomed} = await import('./config.js');
 const {moveFromQuickAccess, refreshClaudeScript} = await import('./system.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = (section?: string) => Gio.Subprocess.new(
-    ['gjs', '-m', GLib.build_filenamev([here, 'settings.js']), ...(section === 'providers' ? ['providers'] : [])], Gio.SubprocessFlags.NONE);
+    ['gjs', '-m', GLib.build_filenamev([here, 'settings.js']), ...(section ? [section] : [])], Gio.SubprocessFlags.NONE);
 
 const app = new Gtk.Application({
     application_id: APP_ID,
@@ -76,7 +76,8 @@ function musicLive() {
         ...p.meta.length ? {progress: pos / p.meta.length} : {}};
 }
 function updateLive() {
-    const tools = aiOn() ? aiLive(usage, tab.pins?.filter(k => k !== 'media') ?? null) : [];
+    const tools = aiOn() ? aiLive(usage, tab.pins?.filter(k => k !== 'media') ?? null, tab.config.aiShow) : [];
+    tab.worried = aiOn() && aiRows(usage).some(r => (r.used ?? 0) >= 90);
     const music = musicLive(), live = [...tools, ...music ? [music] : []];
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
@@ -102,6 +103,7 @@ function announceSong(p) {
     const say = () => {
         if (p.announced === track)
             tab.announce({kind: 'song', icon: 'music', cover: media.cover(p), title: p.meta.title, text: p.meta.artist || p.identity});
+            tab.cheer();
     };
     if (media.cover(p) || !p.meta.art)
         say();
@@ -126,7 +128,7 @@ async function pollUsage() {
 let panel: InstanceType<typeof Panel> | null = null;
 const pinned = () => tab.pins
     ? tab.pins.filter(k => k === 'media' || aiRows(usage).some(r => r.icon === k))
-    : aiLive(usage).map(t => t.icon);
+    : aiLive(usage, null, tab.config.aiShow).map(t => t.icon);
 function togglePin(id) {
     const now = pinned();
     tab.pins = now.includes(id) ? now.filter(k => k !== id) : [...now, id];
@@ -144,7 +146,7 @@ function togglePanel(item: LiveItem | null = null) {
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
         usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
-        aiRows: () => aiRows(usage), pinned, togglePin, items: tab.live, media, only: item?.icon === 'music' ? 'media' : null, lyrics: tab.config.lyrics,
+        aiRows: () => aiRows(usage), aiTiles: () => aiHome(usage, tab.config.aiShow), pinned, togglePin, items: tab.live, media, only: item?.icon === 'music' ? 'media' : null, lyrics: tab.config.lyrics,
         onSettings: openSettings,
         onClosed: () => {
             panel = null;
@@ -203,6 +205,13 @@ app.connect('command-line', (_a, cmd) => {
             logError(e, 'Updating the Claude status line script');
         }
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
+        if (!welcomed()) {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2500, () => {
+                tab.cheer();
+                tab.announce({icon: 'zap', title: 'Hi, I’m Ledge', text: 'Click me to see your dev status', ms: 9000});
+                return GLib.SOURCE_REMOVE;
+            });
+        }
         history.watch();
         timer.onChange = updateLive;
         media = shared.media = new Media({onChange: () => { applyColors(); updateLive(); panel?.refresh(); }, onTrack: announceSong});
@@ -234,6 +243,7 @@ app.connect('command-line', (_a, cmd) => {
             if (enabled !== wasEnabled || changed || (enabled && usage === null))
                 pollUsage();
             wasEnabled = enabled;
+            updateLive();
         };
         tab.onReload();
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60, () => {

@@ -27,31 +27,3 @@ export const placement = (() => {
         return chosen;
     return GLib.getenv('WAYLAND_DISPLAY') && !isGnome && hasTypelib('GtkLayerShell-0.1') ? 'layer' : 'x11';
 })();
-
-export function colorScheme(onChange) {
-    const GNOME = 'org.gnome.desktop.interface';
-    if (isGnome && hasSchema(GNOME)) {
-        const s = new Gio.Settings({schema_id: GNOME});
-        s.connect('changed::color-scheme', () => onChange?.());
-        return {dark: () => s.get_string('color-scheme') === 'prefer-dark', settings: s};
-    }
-    let dark = false;
-    const read = v => { dark = v?.recursiveUnpack?.() === 1; };
-    try {
-        const portal = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START_AT_CONSTRUCTION,
-            null, 'org.freedesktop.portal.Desktop', '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.Settings', null);
-        const [value] = <[GLib.Variant]>portal.call_sync('ReadOne', new GLib.Variant('(ss)', ['org.freedesktop.appearance', 'color-scheme']),
-            Gio.DBusCallFlags.NONE, 500, null).deepUnpack();
-        read(value);
-        portal.connect('g-signal', (_p, _sender, signal, params) => {
-            const [ns, key, value] = <[string, string, GLib.Variant]>params.deepUnpack();
-            if (signal === 'SettingChanged' && ns === 'org.freedesktop.appearance' && key === 'color-scheme') {
-                read(value);
-                onChange?.();
-            }
-        });
-        return {dark: () => dark, portal};
-    } catch {
-        return {dark: () => false};
-    }
-}

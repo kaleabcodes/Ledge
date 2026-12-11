@@ -305,17 +305,38 @@ export function aiRows(usage) {
             value: top ? `${Math.round(top.used)}%` : short(days.at(-1).tokens),
             caption: top ? (/week$/i.test(top.title) ? 'week' : /5 hours$/i.test(top.title) ? '5 hours' : top.title.toLowerCase()) : 'today',
             rings: [most(/week$/i), most(/5 hours$/i)].filter(v => v >= 0).map(v => v / 100),
+            windows: {'5h': most(/5 hours$/i), week: most(/week$/i)},
             tip: [PROVIDERS[k], ...list.map(l => `${l.title}: ${Math.round(l.used)}%`), tokens].filter(Boolean).join('\n')};
     }).filter(r => r !== null);
 }
-export function aiLive(usage, pins: string[] | null = null) {
-    const rows = aiRows(usage).filter(r => r.used !== undefined || r.value !== '0');
+export function aiLive(usage, pins: string[] | null = null, show = 'most') {
+    const rows = aiRows(usage).filter(r => r.used !== undefined || r.value !== '0').map(r => {
+        const chosen = r.windows[show] ?? -1;
+        return chosen >= 0 ? {...r, used: chosen, value: `${Math.round(chosen)}%`} : r;
+    });
     const shown = pins ? rows.filter(r => pins.includes(r.icon)).slice(0, MAX_PINS)
         : rows.toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 2);
     return rows.filter(r => shown.includes(r)).map(r => ({icon: r.icon, text: r.value,
         ...r.used === undefined ? {} : {progress: r.used / 100}}));
 }
 export {aiUsage, limitsPath};
+
+const WINDOWS = {'5h': /5 hours$/i, week: /week$/i};
+export function untilText(seconds) {
+    const m = Math.max(1, Math.round(seconds / 60));
+    return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`;
+}
+export function aiHome(usage, show = '5h', now = Date.now() / 1000) {
+    const limits = planLimits(usage, now);
+    return aiRows(usage).map(r => {
+        const list = limits[r.icon] ?? [];
+        const pick = list.find(l => WINDOWS[show]?.test(l.title)) ?? list.toSorted((a, b) => b.used - a.used)[0];
+        if (!pick)
+            return {icon: r.icon, title: r.title, value: r.value, sub: 'Tokens today'};
+        return {icon: r.icon, title: r.title, used: pick.used, value: `${Math.round(pick.used)}%`,
+            sub: pick.resets ? `Resets in ${untilText(pick.resets - now)}` : pick.title};
+    }).toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 3);
+}
 
 let lastCpu: {idle: number, total: number} | null = null;
 const notePath = GLib.build_filenamev([CONFIG_DIR, 'data', 'note.txt']);
@@ -529,4 +550,36 @@ export const CARDS: Record<string, (value?: any) => Promise<any>> = {
         return {sections: [{rows}]};
     },
 };
+export async function glance(a: {type: string, value?: any}) {
+    const d = await CARDS[a.type](a.value);
+    const rows = (d.sections ?? []).flatMap(x => x.rows ?? []);
+    const count = title => d.sections?.find(x => x.title === title)?.rows.length ?? 0;
+    switch (a.type) {
+    case 'ports':
+        return rows.length ? `${rows.length} in use` : 'Nothing listening';
+    case 'docker':
+        return `${count('Running')} running`;
+    case 'git': {
+        const n = count('Unsaved or unpushed work');
+        return n ? `${n} with changes` : 'All clean';
+    }
+    case 'github': {
+        const n = count('Waiting for your review');
+        return n ? `${n} to review` : `${count('Your open pull requests')} open`;
+    }
+    case 'projects':
+        return rows[0]?.title ?? 'No projects';
+    case 'timer':
+        return timer.id ? `${rows[0].title} left` : 'Start 25 min';
+    case 'servers': {
+        const down = rows.filter(r => r.value === 'DOWN').length;
+        return !rows.length ? 'None added' : down ? `${down} down` : 'All up';
+    }
+    case 'note':
+        return d.text.trim().split('\n')[0] || 'Empty';
+    case 'system':
+        return `CPU ${rows[0].value} · RAM ${rows[1].value}`;
+    }
+    return '';
+}
 export const REFRESH = {timer: 1, system: 2, servers: 60, media: 1};

@@ -5,7 +5,7 @@ import System from 'system';
 Gdk.set_allowed_backends('x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('../src/tab.js');
-const {W, H, CY, DRAG_X, draw, hubSpot, windowSize} = await import('../src/draw.js');
+const {W, H, CY, DRAG_X, draw, drawFace, hubSpot, windowSize} = await import('../src/draw.js');
 const {islandScale, loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
@@ -15,6 +15,16 @@ const loop = new GLib.MainLoop(null, false);
 const wait = ms => new Promise<void>(r => GLib.timeout_add(0, ms, () => (r(), false)));
 let failed = 0;
 const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };
+
+for (const [mood, pose] of Object.entries({idle: {lookX: 0.5, lookY: -0.5}, hover: {}, happy: {bounce: 2}, worried: {}, sleep: {z: 0.5}, blink: {blink: 1}})) {
+    const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, 48, 48);
+    const blank = Gdk.pixbuf_get_from_surface(surface, 0, 0, 48, 48)!.read_pixel_bytes();
+    const cr = new Cairo.Context(surface);
+    drawFace(cr, 24, 24, {ink: 0.8}, 1, {mood: mood === 'blink' ? 'idle' : mood, ...pose});
+    cr.$dispose();
+    const rendered = Gdk.pixbuf_get_from_surface(surface, 0, 0, 48, 48)!.read_pixel_bytes();
+    check(`drawFace renders ${mood}`, !rendered.equal(blank));
+}
 
 const all = loadConfig().actions;
 const defaults = all.filter(x => x.enabled);
@@ -39,12 +49,25 @@ for (const side of ['left', 'right', 'top']) {
     const automatic = loadConfig();
     check('automatic sizing shrinks on a smaller logical display', automatic.size === 'automatic' &&
         islandScale(automatic, {width: 1024, height: 600}) < islandScale(automatic, {width: 1920, height: 1080}));
-    saveConfig({size: 'small', openOn: 'hover', actions: all});
+    saveConfig({size: 'small', openOn: 'hover', actions: all, theme: 'light'});
     const legacy = loadConfig();
     check('legacy Small keeps its scale in Custom mode', legacy.size === 'custom' && legacy.sizePercent === 83 &&
         islandScale(legacy, {width: 1024, height: 600}) === 1);
     let opened = 0;
     const t = new EdgeTab({onOpen: () => opened++, onSettings() {}});
+    check('legacy light theme leaves the default island dark', t.light === false);
+    const mood = () => t.face && t.face.mood;
+    check('the island starts with an idle face and no tooltip', t.face && (mood() ?? 'idle') === 'idle' && !t.win.has_tooltip);
+    t.cheer();
+    check('cheer sets the face to happy', mood() === 'happy');
+    t.worried = true;
+    t._faceStep();
+    check('a worried island shows a worried face', mood() === 'worried');
+    t.worried = false;
+    t._active = GLib.get_monotonic_time() - 601e6;
+    t._faceStep();
+    check('the face sleeps after ten minutes of inactivity', mood() === 'sleep');
+    t._active = GLib.get_monotonic_time();
     await wait(400);
     const a = t._area();
     const pos = () => t.win.get_window().get_origin().slice(1);

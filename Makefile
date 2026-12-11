@@ -17,6 +17,7 @@ build:
 	npx tsc -p . --noEmit # the app, strictly
 	rm -rf build
 	npx tsc -p tests
+	sed -i "s/@VERSION@/$(VERSION)/" build/src/config.js
 	cp src/claude-statusline.sh build/src/
 	chmod +x build/src/main.js build/src/claude-statusline.sh
 
@@ -37,11 +38,12 @@ install:
 	printf '#!/bin/sh\nexec gjs -m %s/share/ledge/main.js "$$@"\n' '$(PREFIX)' > $(DESTDIR)$(PREFIX)/bin/ledge
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/ledge
 	sed 's|@BIN@|$(PREFIX)/bin/ledge|' packaging/$(ID).desktop.in > $(SHARE)/applications/$(ID).desktop
-	chmod 644 $(SHARE)/applications/$(ID).desktop
+	sed 's|@BIN@|$(PREFIX)/bin/ledge|' packaging/$(ID).Settings.desktop.in > $(SHARE)/applications/$(ID).Settings.desktop
+	chmod 644 $(SHARE)/applications/$(ID).desktop $(SHARE)/applications/$(ID).Settings.desktop
 
 uninstall:
 	rm -rf $(SHARE)/ledge $(SHARE)/licenses/ledge
-	rm -f $(DESTDIR)$(PREFIX)/bin/ledge $(SHARE)/applications/$(ID).desktop \
+	rm -f $(DESTDIR)$(PREFIX)/bin/ledge $(SHARE)/applications/$(ID).desktop $(SHARE)/applications/$(ID).Settings.desktop \
 		$(SHARE)/icons/hicolor/scalable/apps/$(ID).svg $(SHARE)/metainfo/$(ID).metainfo.xml
 
 test:

@@ -2,11 +2,11 @@ import Gdk from 'gi://Gdk?version=3.0';
 import Gtk from 'gi://Gtk?version=3.0';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
-import {currentTheme, draw, edgeMargin, hubSpot, inputRect, liveItemAt, windowSize} from './draw.js';
+import {currentTheme, draw, edgeMargin, hubSpot, inputRect, liveItemAt, toWindow, W, CY, windowSize} from './draw.js';
+import type {Face} from './draw.js';
 import type Gio from 'gi://Gio';
 import {islandScale, loadConfig, loadState, saveState, watch} from './config.js';
 import type {Config, LiveItem, Note} from './config.js';
-import {colorScheme} from './desktop.js';
 import {LAYER, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
 
 const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
@@ -30,7 +30,6 @@ export class EdgeTab {
     declare _queue: Note[];
     declare hidden: boolean;
     declare covered: boolean;
-    declare _scheme: {dark: () => boolean};
     declare dragging: boolean;
     declare inside: boolean;
     declare hovered: boolean;
@@ -47,6 +46,13 @@ export class EdgeTab {
     declare _placed: boolean;
     declare _quietUntil: number;
     declare _showing: boolean;
+    declare _face: Face;
+    declare _faceId: number;
+    declare _eyesId: number;
+    declare _pointer: string;
+    declare _nextBlink: number;
+    declare _active: number;
+    declare worried: boolean;
 
     constructor({onOpen, onSettings}) {
         Object.assign(this, {onOpen, onSettings}, loadState());
@@ -55,12 +61,14 @@ export class EdgeTab {
         this.live = this.note = null;
         this._queue = [];
         this.hidden = false;
-        this._scheme = colorScheme(() => this.win?.queue_draw());
         this.dragging = this.inside = false;
         this.press = null;
         this.hovered = false;
         this.x = this.y = 0;
         this._ticks = {};
+        this._face = {};
+        this.worried = false;
+        this._active = this._nextBlink = GLib.get_monotonic_time();
 
         this.win = new Gtk.Window({type: LAYER ? Gtk.WindowType.TOPLEVEL : Gtk.WindowType.POPUP,
             app_paintable: true, title: 'Ledge', decorated: false});
@@ -115,7 +123,94 @@ export class EdgeTab {
         this._updateInput();
         this._monitor = watch(() => this.reload());
         this._scheduleHide();
+        this._faceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+            this._faceStep();
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._eyesId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+            this._followPointer();
+            return GLib.SOURCE_CONTINUE;
+        });
     }
+
+    get face(): Face | false {
+        return this.config.face === false ? false : this._face;
+    }
+
+    get _faceShown() {
+        return this.config.face !== false && !this.live && !this.covered && !this.dragging && !this._showing && this.hide < 1;
+    }
+
+    _faceStep() {
+        if (!this._faceShown)
+            return;
+        const now = GLib.get_monotonic_time(), f = this._face, moving = Gtk.Settings.get_default()!.gtk_enable_animations;
+        const mood = this.hovered ? 'hover' : now - this._active > 600e6 ? 'sleep' : this.worried ? 'worried' : f.mood === 'happy' ? 'happy' : 'idle';
+        if (mood !== f.mood) {
+            f.mood = mood;
+            this.win.queue_draw();
+        }
+        if (mood === 'sleep' && moving) {
+            f.z = ((f.z ?? 0) + 0.12) % 1;
+            this.win.queue_draw();
+        } else if (moving && mood !== 'happy' && now >= this._nextBlink) {
+            const twice = Math.random() < 0.25;
+            this._nextBlink = now + (2 + Math.random() * 3.5) * 1e6;
+            const shut = t => t < 0.3 ? t / 0.3 : t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+            this._animate('blink', twice ? 700 : 340, t => {
+                f.blink = twice ? shut(t < 0.5 ? t * 2 : (t - 0.5) * 2) : shut(t);
+                this.win.queue_draw();
+            }, t => t);
+        }
+    }
+
+    cheer() {
+        if (this.config.face === false)
+            return;
+        const f = this._face;
+        f.mood = 'happy';
+        this._active = GLib.get_monotonic_time();
+        this._animate('bounce', 700, t => {
+            f.bounce = 4 * Math.sin(Math.PI * t) * (1 - t * 0.3);
+            this.win.queue_draw();
+        }, t => t);
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1800, () => {
+            if (f.mood === 'happy')
+                f.mood = 'idle';
+            f.bounce = 0;
+            this.win.queue_draw();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _followPointer() {
+        const f = this._face;
+        if (!this._faceShown || f.mood === 'sleep')
+            return;
+        const pointer = Gdk.Display.get_default()?.get_default_seat()?.get_pointer();
+        if (!pointer)
+            return;
+        const [, px, py] = pointer.get_position();
+        const key = `${px},${py}`;
+        if (key !== this._pointer) {
+            if (this._pointer)
+                this._active = GLib.get_monotonic_time();
+            this._pointer = key;
+        }
+        const depth = this.side === 'top' ? 40 : 44;
+        const [ex, ey] = toWindow(this.side, W - depth / 2, CY);
+        const dx = px - (this.x + ex * this.k), dy = py - (this.y + ey * this.k);
+        const reach = Math.max(1, Math.hypot(dx, dy));
+        const pull = Math.min(1, reach / 160);
+        const tx = dx / reach * pull, ty = dy / reach * pull;
+        const nx = (f.lookX ?? 0) + (tx - (f.lookX ?? 0)) * 0.35, ny = (f.lookY ?? 0) + (ty - (f.lookY ?? 0)) * 0.35;
+        if (Math.abs(nx - (f.lookX ?? 0)) < 0.01 && Math.abs(ny - (f.lookY ?? 0)) < 0.01)
+            return;
+        f.lookX = nx;
+        f.lookY = ny;
+        this.win.queue_draw();
+    }
+
 
     get visible() {
         return this.config.actions.filter(a => a.enabled);
@@ -223,12 +318,7 @@ export class EdgeTab {
 
     get light() {
         const colors = currentTheme();
-        if (colors)
-            return colors.ink < 0.5;
-        const {theme} = this.config;
-        return theme === 'system'
-            ? !this._scheme.dark()
-            : theme === 'light';
+        return colors ? colors.ink < 0.5 : false;
     }
 
     reload() {
@@ -251,6 +341,9 @@ export class EdgeTab {
     destroy() {
         this._monitor.cancel();
         GLib.source_remove(this._areaId);
+        GLib.source_remove(this._faceId);
+        GLib.source_remove(this._eyesId);
+        this._stop('blink'); this._stop('bounce');
         this._stop('move'); this._stop('hide'); this._stop('near'); this._stop('message');
         if (this._messageId)
             GLib.source_remove(this._messageId);
@@ -263,6 +356,7 @@ export class EdgeTab {
 
     enter() {
         this.inside = true;
+        this._active = GLib.get_monotonic_time();
         this._setHidden(false);
         if (!this.dragging && this.config.openOn === 'hover' && GLib.get_monotonic_time() > (this._quietUntil ?? 0))
             this.onOpen();
@@ -292,6 +386,8 @@ export class EdgeTab {
             return;
         }
         this._hover(this._hit(x, y));
+        if (this._faceShown)
+            this._active = GLib.get_monotonic_time();
     }
 
     _hover(on) {

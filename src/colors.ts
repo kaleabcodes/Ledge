@@ -1,6 +1,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 
 export const PRESETS: Record<string, [string, string[]]> = {
+    paper: ['Light grey', ['#f6f6f6', '#e9e9e9']],
     midnight: ['Midnight', ['#232226', '#121114']],
     blue: ['Deep blue', ['#1c2535', '#0e131c']],
     forest: ['Forest', ['#1c2822', '#0e1411']],
@@ -11,7 +12,6 @@ export const PRESETS: Record<string, [string, string[]]> = {
     aurora: ['Aurora', ['#1b2b25', '#1a1529']],
     dusk: ['Dusk', ['#271e35', '#111021']],
 };
-export const DIRECTIONS = {across: 0, down: 90, diagonal: 45};
 
 const HEX = /^#[0-9a-f]{6}$/i;
 export const isHex = v => typeof v === 'string' && HEX.test(v);
@@ -22,25 +22,23 @@ const brightness = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 export const inkOn = fill => fill.reduce((sum, c) => sum + brightness(c), 0) / fill.length > 0.55 ? 0.14 : 0.96;
 
 export function cleanColors(c: Record<string, any> = {}) {
-    const custom = Array.isArray(c.custom) ? c.custom.filter(isHex).slice(0, 2) : [];
+    const custom = Array.isArray(c.custom) ? c.custom.filter(isHex).slice(0, 1) : [];
     return {
         preset: c.preset === 'custom' || Object.hasOwn(PRESETS, c.preset) ? c.preset : 'grey',
-        custom: custom.length ? custom : ['#1e3a5f', '#169c9c'],
-        gradient: c.gradient === true,
-        direction: Object.hasOwn(DIRECTIONS, c.direction) ? c.direction : 'across',
-        music: c.music === true,
+        custom: custom.length ? custom : ['#1e3a5f'],
+        music: c.music !== false,
     };
 }
 
-function theme(fill, angle = 0) {
-    return {fill, angle, ink: inkOn(fill), surface: 0};
+function theme(fill) {
+    return {fill, angle: 0, ink: inkOn(fill), surface: 0};
 }
 
 export function chosenTheme(colors) {
     if (colors.preset === 'grey')
         return null;
     if (colors.preset === 'custom')
-        return theme((colors.gradient ? colors.custom : colors.custom.slice(0, 1)).map(rgb), DIRECTIONS[colors.direction]);
+        return theme([rgb(colors.custom[0])]);
     return theme(PRESETS[colors.preset][1].map(rgb));
 }
 

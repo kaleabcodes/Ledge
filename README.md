@@ -38,7 +38,7 @@ Click the island and it grows into a panel, with a tab for each feature and your
 | | |
 |---|---|
 | **AI limits** | Claude, Codex, Antigravity, Cursor, Copilot and OpenCode. Limits and the last 7 days, with a warning on the island at 80, 90 and 100% |
-| **Music** | Spotify, browsers and any MPRIS player: cover, seek bar, controls and synced lyrics. Like a song in Spotify with one click |
+| **Music** | Spotify, browsers and any MPRIS player: cover, seek bar, controls and synced lyrics. |
 | **Clipboard history** | The last 50 copies, 10 of them images, as cards you scroll sideways. Pin what you reuse. Secrets from password managers are skipped |
 | **Ports** | Which program holds each port, from Node to Docker to databases, and a button to stop it |
 | **And more** | Projects, Docker, Git, GitHub, sites that go down, a focus timer, a note and system load |
@@ -52,7 +52,7 @@ Grab the island and drop it anywhere: it snaps to the nearest of the left, right
 
 ### Any size, any colour
 
-Choose small, medium or large. Keep the soft greys, pick a colour or gradient, or let the island take its colours from the cover of the song that's playing.
+Choose small, medium or large. Keep the soft grey, pick a colour, or let the island take its colours from the cover of the song that's playing.
 
 <img src="docs/images/top.webp" alt="The island on the top edge, closed and open, coloured from the song's cover">
 
@@ -122,7 +122,6 @@ Ledge runs entirely on your computer and has no account, analytics or telemetry.
 - **Cursor** is the only tool that needs a login token, and it stays off until you turn it on. The token is read, sent only to `api2.cursor.sh` at most every 15 minutes, and never saved or logged. That address is unofficial and may stop working.
 - **Clipboard history** is recorded only while it's switched on. With **Keep after restart** on, it's saved unencrypted in `~/.config/ledge/data`, readable only by you. Copies that a password manager marks as secret are skipped; passwords that aren't marked are not.
 - **Lyrics** are fetched from [lrclib.net](https://lrclib.net) with the song's title and artist, only when you open them.
-- **Spotify likes** use your own Spotify app, connected once in Settings. Its token is kept in `~/.config/ledge/data/spotify.json`, readable only by you, and sent only to Spotify.
 
 ## Development
 
@@ -155,7 +154,7 @@ ledge/
 │   ├── panel.ts           The panel the island opens into
 │   ├── card.ts, cards.ts  Card windows and the data behind each card
 │   ├── usage.ts           Worker that counts AI tokens from local logs
-│   ├── media.ts, lyrics.ts, spotify.ts   Music, lyrics and Spotify likes
+│   ├── media.ts, lyrics.ts  Music and lyrics
 │   ├── clipboard.ts       Clipboard history
 │   ├── ports.ts           Who holds each port
 │   ├── actions.ts         Quick actions
