@@ -30,6 +30,15 @@ const focusEvent = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE) as unknown as Gdk.E
 p.win.emit('focus-in-event', focusEvent);
 p.win.emit('focus-out-event', focusEvent);
 check(!p.closing, 'focus loss during opening leaves the panel open');
+Gtk.Settings.get_default()!.gtk_enable_animations = false;
+const still = new Panel({area: screen, side: 'right', scale: 1, centerX: 1200, centerY: 400, light: false,
+    actions: loadConfig().actions.filter(a => a.enabled), aiRows: () => [], pinned: () => [], togglePin() {}, history,
+    clipboardOn: true, onSettings() {}, onClosed() {}});
+still.win.emit('focus-in-event', focusEvent);
+still.win.emit('focus-out-event', focusEvent);
+check(!still.closing, 'focus loss right after opening leaves the panel open without animations');
+still.destroy();
+Gtk.Settings.get_default()!.gtk_enable_animations = true;
 CARDS.projects = async () => ({sections: []});
 CARDS.ai = async () => ({blocks: []});
 check(labels().includes('Checking usage…'), 'AI scan has a loading state');
@@ -87,7 +96,7 @@ check(m.tabs.length === 1 && !m.tabs[0].button && !m.closer, 'music controller h
 check(widgets(m.area).some(w => w.label === 'Lame Bora') && m.box.width < 470, 'music controller shows the song, narrower');
 press(m.focusTargets.get('play'));
 check(song.played, 'music controller plays and pauses');
-await wait(500);
+await wait(1000);
 m.win.emit('focus-in-event', focusEvent);
 m.win.emit('focus-out-event', focusEvent);
 check(m.closing, 'focus loss after opening closes the panel');

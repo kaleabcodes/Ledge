@@ -21,6 +21,7 @@ import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
 
 const WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
+const FOCUS_GRACE_US = 800000;
 const easeOut = t => 1 - (1 - t) ** 3;
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
 
@@ -165,11 +166,24 @@ export class Panel {
             return true;
         });
         win.connect('key-press-event', (_w, ev) => this._key(ev));
-        let focused = false;
+        let focused = false, reclaimed = false;
+        const openedAt = GLib.get_monotonic_time();
         win.connect('focus-in-event', () => { focused = true; return false; });
         win.connect('focus-out-event', () => {
-            if (focused && !this._tick && !this.menu)
-                this.close();
+            if (!focused || this.menu || this.closing)
+                return false;
+            if (this._tick || GLib.get_monotonic_time() - openedAt < FOCUS_GRACE_US) {
+                if (!reclaimed) {
+                    reclaimed = true;
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                        if (this.win && !this.closing)
+                            this.win.present_with_time(Gdk.CURRENT_TIME);
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }
+                return false;
+            }
+            this.close();
             return false;
         });
         moveTo(win, x, area.y);

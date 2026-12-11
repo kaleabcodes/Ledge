@@ -10,6 +10,7 @@ BuildArch:      noarch
 BuildRequires:  make
 # Fedora names first, then openSUSE's.
 Requires:       gjs
+Requires:       curl
 Requires:       (gtk3 or typelib-1_0-Gtk-3_0)
 Requires:       (gtk4 or typelib-1_0-Gtk-4_0)
 Requires:       ((libadwaita >= 1.6) or typelib-1_0-Adw-1)

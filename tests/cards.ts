@@ -31,7 +31,7 @@ check('timer stops', timerLive() === null);
 const fixtureDir = GLib.dir_make_tmp('ledge-cards-XXXXXX');
 const file = `${fixtureDir}/limits.json`;
 GLib.file_set_contents(file, JSON.stringify({saved: 900, five_hour: {used_percentage: 42.4, resets_at: 950}, seven_day: {used_percentage: 61, resets_at: 5000}}));
-const l = planLimits({codex: {limit: {used: 67, resets: 5000, time: 800000}}}, 1000, file);
+const l = planLimits({codex: {limits: {10080: {used: 67, resets: 5000, time: 800000}}}}, 1000, file);
 check('plan limits', l.claude[0].used === 0 && l.claude[1].used === 61 && l.codex[0].used === 67);
 check('no limits saved yet', planLimits(null, 1000, '/nonexistent').claude.length === 0);
 GLib.unlink(file);
@@ -77,7 +77,7 @@ check('Antigravity limits', parseAgy(agyOut([one])).map(l => `${l.title} ${l.use
 const jwt = exp => `h.${GLib.base64_encode(new TextEncoder().encode(JSON.stringify({exp}))).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_')}.s`;
 check('Cursor tokens: only valid ones', tokenValid(jwt(2000), 1000) && !tokenValid(jwt(500), 1000) && !tokenValid('x', 1000) && !tokenValid(undefined) && !tokenValid(`${jwt(2000)}\nX: y`, 1000));
 check('Cursor limits', parseCursor('{"billingCycleEnd":"5000000","planUsage":{"totalPercentUsed":12.5,"apiPercentUsed":40}}').map(l => `${l.title} ${l.used} ${l.resets}`).join() === 'Month 12.5 5000,API 40 5000');
-const u = {codex: {days: day(5), limit: {used: 67, resets: soon, time: 1}}, antigravity: {limits: parseAgy(agyOut([one]))}, opencode: {days: day(1200)}, copilot: {days: day(0)}};
+const u = {codex: {days: day(5), limits: {10080: {used: 67, resets: soon, time: 1}}}, antigravity: {limits: parseAgy(agyOut([one]))}, opencode: {days: day(1200)}, copilot: {days: day(0)}};
 const rowsAi = aiRows(u).filter(r => r.icon !== 'claude');
 check('one ring entry per tool in use', rowsAi.map(r => `${r.icon} ${r.value} ${r.caption} ${r.rings.length}`).join() === 'codex 67% week 1,antigravity 75% week 2,opencode 1k today 0');
 check('island shows at most two', aiLive(u).length === 2);
