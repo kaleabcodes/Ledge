@@ -342,3 +342,19 @@ await wait();
 check(!glancePanel.win && glancePanel._homeGen === gen + 1 && values.join() === '…',
     'destroying the panel invalidates Home and suppresses the pending glance update');
 
+for (const side of ['top', 'right'] as const) {
+    const panel = new Panel({...panelOptions, side});
+    const {box, content} = panel;
+    const full = box.full;
+    check(panel.view.id === 'home' && box.width === box.max && box.max === 600,
+        `${side}: Home uses the full 600 px panel width`);
+    press(panel.tabs.find(t => t.id === 'projects')?.button);
+    check(panel.view.id === 'projects' && box.width === 470 && panel.win.width_request === full,
+        `${side}: Projects narrows to 470 px while the window keeps its full width`);
+    check(content.margin_start === box.left + 14 && content.margin_end === full - box.left - box.width + 14,
+        `${side}: content margins match the narrowed panel`);
+    press(panel.tabs[0].button);
+    check(box.width === box.max, `${side}: switching back to Home restores the full panel width`);
+    panel.destroy();
+}
+

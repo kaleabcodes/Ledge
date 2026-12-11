@@ -21,7 +21,7 @@ import type {Action} from './config.js';
 import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
 
-const WIDTH = 600, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
+const WIDTH = 600, TAB_WIDTH = 470, MUSIC_WIDTH = 370, SHADOW = 20, SIDE_SHADOW = 34, MARGIN = 14, VIEW_H = 340, HEIGHT = 540;
 const FOCUS_GRACE_US = 800000;
 const easeOut = t => 1 - (1 - t) ** 3;
 const KIND_ICON = {text: 'type', link: 'link', image: 'image', files: 'files', color: 'palette'};
@@ -104,7 +104,7 @@ export class Panel {
     declare win: Gtk.Window | null;
     declare content: Gtk.Box;
     declare area: Gtk.Box;
-    declare box: {left: number, width: number, full: number, height: number, from: number};
+    declare box: {left: number, width: number, full: number, height: number, from: number, side: string, max: number};
     declare card: Card | null;
     declare search: Gtk.Entry;
     declare searching: boolean;
@@ -161,7 +161,7 @@ export class Panel {
         const left = onTop ? PANEL_SHOULDER + SHADOW : side === 'left' ? 0 : SIDE_SHADOW;
         const x = Math.round(onTop ? Math.max(area.x - SHADOW, Math.min(centerX - full / 2, area.x + area.width - full + SHADOW))
             : side === 'left' ? area.x : area.x + area.width - full);
-        this.box = {left, width, full, height, from: onTop ? centerX - x : centerY - area.y};
+        this.box = {left, width, full, height, side, max: width, from: onTop ? centerX - x : centerY - area.y};
         this.top = 0;
         const win = this.win = new Gtk.Window({title: 'Ledge panel', decorated: false, resizable: false, app_paintable: true,
             skip_taskbar_hint: true, skip_pager_hint: true, type_hint: Gdk.WindowTypeHint.UTILITY});
@@ -172,8 +172,9 @@ export class Panel {
         win.stick();
         win.set_size_request(full, height);
         win.connect('draw', (_w, cr) => {
-            const shape = onTop ? {centre: full / 2, depth: this.depth, length: width}
-                : {centre: this.top + this.depth / 2, depth: width, length: this.depth};
+            const w = this.box.width;
+            const shape = onTop ? {centre: full / 2, depth: this.depth, length: w}
+                : {centre: this.top + this.depth / 2, depth: w, length: this.depth};
             drawPanel(cr, {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale, light});
             return false;
         });
@@ -314,15 +315,33 @@ export class Panel {
         return Math.round(Math.max(room, Math.min(top, this.box.height - room - depth)));
     }
 
+    _setWidth(width) {
+        const b = this.box;
+        if (width === b.width)
+            return;
+        b.width = width;
+        b.left = b.side === 'top' ? Math.round((b.full - width) / 2) : b.side === 'left' ? 0 : b.full - width;
+        this.content.margin_start = b.left + MARGIN;
+        this.content.margin_end = b.full - b.left - width + MARGIN;
+        this._shape();
+        this.win?.queue_draw();
+    }
+
+    _shape() {
+        if (this.targetTop === undefined)
+            return;
+        const region = new Cairo.Region();
+        region.unionRectangle({x: this.box.left, y: this.targetTop, width: this.box.width, height: this.target});
+        this.win?.input_shape_combine_region(region);
+    }
+
     _fit(depth) {
         if (depth === this.target || !this.win)
             return;
         this.target = depth;
         const still = this.t < 0.05 || !Gtk.Settings.get_default()!.gtk_enable_animations;
         this.targetTop = this._topFor(depth, this.t < 0.05);
-        const {left, width} = this.box, region = new Cairo.Region();
-        region.unionRectangle({x: left, y: this.targetTop, width, height: depth});
-        this.win.input_shape_combine_region(region);
+        this._shape();
         if (this._grow)
             GLib.source_remove(this._grow);
         this._grow = 0;
@@ -434,6 +453,7 @@ export class Panel {
             return;
         this._clear();
         this.view = view;
+        this._setWidth(this.only || view?.id === 'home' ? this.box.max : Math.min(TAB_WIDTH, this.box.max));
         if (!this.only)
             lastView = view?.id ?? null;
         for (const t of this.tabs)
