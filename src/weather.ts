@@ -100,8 +100,7 @@ const GEOCLUE: string = 'gi://Geoclue?version=2.0';
 
 const placePath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ledge', 'place.json']);
 let found: {zone: string, at: number, place: Place} | null = null;
-export async function myPlace(): Promise<Place | null> {
-    const zone = GLib.TimeZone.new_local().get_identifier();
+function readFound() {
     if (!found) {
         try {
             found = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(placePath)[1]));
@@ -109,6 +108,19 @@ export async function myPlace(): Promise<Place | null> {
             found = null;
         }
     }
+    return found;
+}
+
+export function knownPlace(w: WeatherConfig): WeatherConfig | null {
+    if (!w.auto)
+        return w.lat === null ? null : w;
+    const f = readFound();
+    return f?.place && f.zone === GLib.TimeZone.new_local().get_identifier() ? {...w, ...f.place} : null;
+}
+
+export async function myPlace(): Promise<Place | null> {
+    const zone = GLib.TimeZone.new_local().get_identifier();
+    readFound();
     if (found?.zone === zone && Date.now() - found.at < 6 * 3600000)
         return found.place;
     const city = zoneCity(zone);

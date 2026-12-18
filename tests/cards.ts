@@ -3,7 +3,8 @@ import System from 'system';
 import {CARDS, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, startTimer, stopTimer, timerLive} from '../src/cards.js';
 import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
 import {loadConfig, saveConfig} from '../src/config.js';
-import {describe as sky, forecastUrl, iconPath, readForecast, zoneCity} from '../src/weather.js';
+import {describe as sky, forecastUrl, iconPath, knownPlace, readForecast, zoneCity} from '../src/weather.js';
+import type {WeatherConfig} from '../src/weather.js';
 let failed = 0;
 function check(name, ok) {
     print(ok ? 'ok  ' : 'FAIL', name);
@@ -180,6 +181,13 @@ try { readForecast({}, ''); } catch { broke = true; }
 check('weather: a bad answer is an error', broke);
 check('weather: Fahrenheit asks for it', forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'f', hint: true}).includes('temperature_unit=fahrenheit') &&
     !forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'c', hint: true}).includes('fahrenheit'));
+GLib.mkdir_with_parents(`${GLib.get_user_cache_dir()}/ledge`, 0o700);
+GLib.file_set_contents(`${GLib.get_user_cache_dir()}/ledge/place.json`,
+    JSON.stringify({zone: GLib.TimeZone.new_local().get_identifier(), at: 0, place: {place: 'Oldtown', lat: 3, lon: 4}}));
+const where: WeatherConfig = {on: true, auto: true, place: '', lat: null, lon: null, unit: 'c', hint: true};
+check('weather: an old place is still used at once', knownPlace(where)?.lat === 3 && knownPlace(where)?.place === 'Oldtown');
+check('weather: a city set by hand is used as it is', knownPlace({...where, auto: false, place: 'Here', lat: 7, lon: 8})?.lat === 7 &&
+    knownPlace({...where, auto: false}) === null);
 check('weather: off by default', loadConfig().weather.on === false && loadConfig().weather.lat === null && loadConfig().weather.hint);
 saveConfig({...loadConfig(), weather: {on: true, place: 'Testville', lat: '9.1', lon: 38.7, unit: 'f', hint: false}});
 const saved = loadConfig().weather;

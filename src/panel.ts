@@ -10,10 +10,10 @@ import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
 import {CARDS, glance, readSystem, startTimer, stopTimer, timer, timerLeft} from './cards.js';
 import {MAX_PINS, loadConfig, saveConfig, setWelcomed, welcomed} from './config.js';
-import {forecast, iconPath, lastForecast, placeName, whereFor} from './weather.js';
+import {forecast, iconPath, knownPlace, lastForecast, placeName, whereFor} from './weather.js';
 import Rsvg from 'gi://Rsvg?version=2.0';
 import type {Forecast, WeatherConfig} from './weather.js';
-import {drawCover, drawFace, drawPanel, PANEL_SHOULDER} from './draw.js';
+import {clipPanel, drawCover, drawFace, drawPanel, PANEL_SHOULDER} from './draw.js';
 import {getShortcut} from './system.js';
 import {coverTheme} from './colors.js';
 import {clock} from './media.js';
@@ -156,7 +156,7 @@ export class Panel {
     declare _homeGen: number;
     declare usageState: () => string;
     declare weather: () => WeatherConfig | null;
-    declare sky: {whereFor: typeof whereFor, forecast: typeof forecast};
+    declare sky: {whereFor: typeof whereFor, forecast: typeof forecast, knownPlace: typeof knownPlace};
     declare openProjects?: () => void;
     declare pinned: () => string[];
     declare togglePin: (id: string) => void;
@@ -214,7 +214,7 @@ export class Panel {
         only?: string | null, lyrics?: boolean, history: ClipboardHistory, clipboardOn: boolean,
         run?: (action: Action, startTab?: string | null) => void, onSettings: (section?: string) => void, onClosed: () => void}) {
         Object.assign(this, {side, scale, light, actions, aiRows, aiTiles, usageState, weather, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
-        this.sky = {whereFor, forecast};
+        this.sky = {whereFor, forecast, knownPlace};
         this.info = actions.filter(isCard);
         this._homeGen = 0;
         this.tabs = only ? [{...MUSIC}]
@@ -242,16 +242,19 @@ export class Panel {
         win.set_keep_above(true);
         win.stick();
         win.set_size_request(full, height);
-        const paint = cr => {
+        const shapeNow = () => {
             const w = this.box.width;
             const shape = onTop ? {centre: full / 2, depth: this.depth, length: w}
                 : {centre: this.top + this.depth / 2, depth: w, length: this.depth};
-            drawPanel(cr, {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale, light});
+            return {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale};
         };
+        const paint = cr => drawPanel(cr, {...shapeNow(), light});
         followCompositor(win);
         win.connect('draw', (_w, cr) => {
             clipWhenOpaque(win, paint);
             paint(cr);
+            if (this.t < 1)
+                clipPanel(cr, shapeNow());
             return false;
         });
 
@@ -358,7 +361,7 @@ export class Panel {
         const from = this.t, duration = Math.max(70, ms * Math.abs(to - from)) * 1000;
         const step = p => {
             this.t = from + (to - from) * p * p * (3 - 2 * p);
-            this.content.opacity = Math.max(0, Math.min(1, (this.t - 0.48) / 0.44));
+            this.content.opacity = Math.max(0, Math.min(1, (this.t - 0.55) / 0.45));
             win.queue_draw();
         };
         if (from === to || !Gtk.Settings.get_default()!.gtk_enable_animations) {
@@ -764,9 +767,9 @@ export class Panel {
             card.add(days);
             card.show_all();
         };
-        const known = w.auto ? null : w;
+        const known = this.sky.knownPlace(w);
         const last = known ? lastForecast(known) : null;
-        fill(last, placeName(w));
+        fill(last, known?.place || placeName(w));
         this.sky.whereFor(w).then(where => {
             if (!where)
                 throw new Error('Could not find your location. Choose a city in Settings');

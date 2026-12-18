@@ -221,18 +221,25 @@ function toEdge(cr, side, centre, edge = W) {
 }
 
 export const PANEL_SHOULDER = SHOULDER;
+function panelPath(cr, {side, items, centre, from = centre, edge, depth, length, t, scale}, g = 0) {
+    const shape = closedShape(side, items).map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
+    cr.save();
+    toEdge(cr, side, lerp(from, centre, t), edge);
+    islandPath(cr, shape, g);
+    cr.restore();
+}
+
+export function clipPanel(cr, opts) {
+    panelPath(cr, opts);
+    cr.clip();
+}
+
 export function drawPanel(cr, {side, items, centre, from = centre, edge, depth, length, t, scale, light}) {
     cr.save();
     cr.setOperator(0);
     cr.paint();
     cr.setOperator(2);
-    const shape = closedShape(side, items).map((v, i) => lerp(v * scale, [depth, length, 30, SHOULDER][i], t));
-    surface(cr, themeFor(light), 1, g => {
-        cr.save();
-        toEdge(cr, side, lerp(from, centre, t), edge);
-        islandPath(cr, shape, g);
-        cr.restore();
-    });
+    surface(cr, themeFor(light), 1, g => panelPath(cr, {side, items, centre, from, edge, depth, length, t, scale}, g));
     if (t < 0.38) {
         cr.save();
         const anchor = lerp(from, centre, t);

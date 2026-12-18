@@ -102,7 +102,7 @@ check(!timer.id && p.focusTargets.has('timer-25'), 'Stop ends the timer');
 stopTimer();
 p.weather = () => ({on: false, auto: true, place: '', lat: null, lon: null, unit: 'c', hint: true});
 p.refresh();
-p.sky = {whereFor: async w => ({...w, place: 'Testville', lat: 1, lon: 2}),
+p.sky = {whereFor: async w => ({...w, place: 'Testville', lat: 1, lon: 2}), knownPlace: () => null,
     forecast: async () => ({temp: 21, icon: 'rain', text: 'Rain', place: 'Testville', high: 24, low: 15, at: Date.now(),
         days: ['Today', 'Fri', 'Sat', 'Sun'].map(day => ({day, icon: 'clear-day', text: 'Clear', high: 25, low: 14}))})};
 check(topCards(p).length === 3 && labels().includes('Weather') && p.focusTargets.has('weather-show'), 'the weather offer sits beside System and the timer');
@@ -111,6 +111,13 @@ check(loadConfig().weather.on && p.weather()?.on, 'Show weather turns weather on
 await wait();
 check(labels().includes('21°') && labels().includes('Testville') && labels().includes('Sun') && !labels().includes('Today'),
     'the weather card shows now and the next three days');
+GLib.mkdir_with_parents(`${GLib.get_user_cache_dir()}/ledge`, 0o700);
+GLib.file_set_contents(`${GLib.get_user_cache_dir()}/ledge/weather.json`, JSON.stringify({key: '5 6 c', data: {temp: 18, icon: 'fog', text: 'Fog',
+    place: 'Cachetown', high: 19, low: 9, at: 0, days: ['Today', 'Fri', 'Sat', 'Sun'].map(day => ({day, icon: 'fog', text: 'Fog', high: 19, low: 9}))}}));
+p.sky = {...p.sky, whereFor: () => new Promise(() => {}), knownPlace: w => ({...w, place: 'Cachetown', lat: 5, lon: 6})};
+p.refresh();
+check(labels().includes('18°') && labels().includes('Cachetown') && !labels().includes('Getting the weather…'),
+    'the weather card shows the last forecast at once while it refreshes');
 p.weather = () => null;
 p.refresh();
 setWelcomed(false);
