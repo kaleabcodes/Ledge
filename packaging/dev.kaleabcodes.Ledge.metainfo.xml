@@ -28,6 +28,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.5" date="2026-12-18">
+      <description><p>Home now shows the weather where you are, CPU and memory rings with your battery, and a one-tap focus timer. Claude limits show 100% when reached, music controls react at once, and a tray icon lets you quit Ledge. Fixes a dark box around the island on desktops without a compositor. The app restarts itself after an update, and a new install script installs or updates from the latest release.</p></description>
+    </release>
     <release version="0.9.4" date="2026-12-11">
       <description><p>A new Home view with your music, AI limits and copied images side by side. A small face on the island when there is nothing to show, a welcome for new users, a redesigned Settings window, and a choice of which AI limit the island shows. Removes Spotify likes.</p></description>
     </release>
