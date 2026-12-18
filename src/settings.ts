@@ -664,7 +664,7 @@ switch:checked > slider { background: ${paper}; }
     const list = new Gtk.ListBox({css_classes: ['navigation-sidebar'], vexpand: true});
     for (const [id, title, icon] of SECTIONS) {
         const line = new Gtk.Box({spacing: 10});
-        line.append(icon.endsWith('-symbolic') ? new Gtk.Image({icon_name: icon}) : iconWidget(icon, 16));
+        line.append(icon.endsWith('-symbolic') ? new Gtk.Image({icon_name: icon, width_request: 22, height_request: 22}) : iconWidget(icon, 16));
         line.append(new Gtk.Label({label: title, xalign: 0}));
         list.append(new Gtk.ListBoxRow({child: line}));
     }

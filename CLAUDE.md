@@ -70,7 +70,7 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 
 - `LEDGE_SHOT=<png>` with `src/settings.ts` renders the Settings window to a PNG and exits. Optional: `LEDGE_SHOT_SIZE=WxH`, `LEDGE_SHOT_PAGE=<section>`, `LEDGE_SHOT_EDIT`.
 - `LEDGE_SHOT_VIEW=<tab id>` (`ai`, `media`, `clipboard`…) chooses the panel's first tab.
-- The README images in `docs/images/` were captured from a demo instance with made-up data, run on a private D-Bus session with a fake HOME. They must never show the maintainer's real usage, songs, paths or clipboard.
+- The README images in `docs/images/` show a demo instance with made-up data (a fake HOME and a fake player on a private D-Bus session) on the maintainer's real desktop, captured through the screenshot portal with the desktop icons extension turned off, every window minimized and the top bar cropped. They must never show the maintainer's real usage, songs, paths, clipboard, desktop files or window titles. `screenshot.png` is the AppStream screenshot.
 
 ## Rules for this repository
 

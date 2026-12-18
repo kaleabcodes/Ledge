@@ -50,6 +50,40 @@ LEDGE_CONFIG_DIR=$(mktemp -d) gjs -m build/src/main.js
 
 ## Where things live
 
-`src/` holds the app, `tests/` the test suites, `packaging/` the packages, and `build/` the compiled JavaScript (not in git). The README's [project structure](README.md#project-structure) says what each file does.
+```
+src/
+├── main.ts                  Entry point and command line
+├── tab.ts                   The island window
+├── panel.ts                 The panel the island opens into, and Home
+├── card.ts, cards.ts        Card windows and the data behind each card
+├── draw.ts                  Island shape and drawing, in Cairo
+├── place.ts, desktop.ts     Placing windows on the edge (X11 or the layer shell)
+├── usage.ts                 Worker that counts AI tokens from local logs
+├── media.ts, lyrics.ts      Music and lyrics
+├── clipboard.ts             Clipboard history
+├── ports.ts                 Who holds each port
+├── weather.ts, weather/     Forecast from Open-Meteo, and its icons
+├── tray.ts                  Tray icon
+├── actions.ts               Quick actions
+├── settings.ts              The Settings app (GTK 4, libadwaita)
+├── system.ts                Start at login, keyboard shortcut, Claude status line
+├── config.ts, colors.ts, icons.ts   Settings storage, colour themes, icons
+└── claude-statusline.sh     Saves Claude's limit percentages
+tests/                       Test suites; tests/run.sh runs them all
+packaging/                   .deb, .rpm and Arch packages, icon, desktop entries, AppStream data
+docs/images/                 README screenshots
+```
+
+`make install DESTDIR=/tmp/ledge-root PREFIX=/usr` shows what every package installs, and `packaging/build-deb.sh` builds a `.deb` in `dist/` (`build-rpm.sh` and `build-arch.sh` too).
+
+## Release
+
+Raise the number in `VERSION`, add the release to `packaging/dev.kaleabcodes.Ledge.metainfo.xml`, commit, then tag it:
+
+```bash
+git tag v$(cat VERSION) && git push origin v$(cat VERSION)
+```
+
+The release workflow tests and builds the packages, then publishes them with checksums as a GitHub release.
 
 By contributing, you agree that your work is released under the [MIT License](LICENSE).
