@@ -139,7 +139,11 @@ const css = (paper, ink, red) => `
 .qa.panel .welcome { padding: 12px 12px 12px 10px; }
 .qa.panel .weather { padding: 10px 10px 8px; }
 .qa.panel .weather-high { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
-.qa.panel button.system-card { padding: 10px 8px 8px; color: rgb(${ink}); }
+.qa.panel button.system-card { padding: 10px 8px; color: rgb(${ink}); }
+.qa.panel .system-value { font-size: 14px; font-weight: 700; font-feature-settings: "tnum"; min-width: 36px; }
+.qa.panel .timer-title { font-size: 15px; font-weight: 700; }
+.qa.panel button.dial-button { padding: 0; border-radius: 40px; }
+.qa.panel button.dial-button:hover, .qa.panel button.dial-button:focus { background: rgba(${ink},.06); }
 .qa.panel button.system-card:hover, .qa.panel button.system-card:focus { background: rgba(${ink},.08); }
 .qa.panel .timer-card { padding: 10px 10px 8px; }
 .qa.panel button.chip-button { min-height: 26px; padding: 0 8px; border-radius: 8px; background: rgba(${ink},.07); color: rgb(${ink}); font-size: 12px; font-weight: 600; }

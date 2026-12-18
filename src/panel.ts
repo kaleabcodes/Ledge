@@ -75,35 +75,49 @@ function thinBar(fraction = 0) {
     return {widget: bar, set(v) { value = Math.max(0, Math.min(1, v)); bar.queue_draw(); }};
 }
 const vbox = (spacing = 0) => new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing});
-function ring(size: number) {
-    let frac = 0, text = '';
-    const area = new Gtk.DrawingArea({width_request: size, height_request: size, halign: Gtk.Align.CENTER});
+type Arc = {frac: number, from: number[], to?: number[]};
+const CPU_COLOR = [0.99, 0.45, 0.42], MEMORY_COLOR = [0.56, 0.5, 0.97], BATTERY_COLOR = [0.27, 0.82, 0.56], LOW_COLOR = [0.98, 0.7, 0.25];
+const FOCUS_FROM = [1, 0.66, 0.27], FOCUS_TO = [0.98, 0.38, 0.4];
+function dial(size: number, width: number) {
+    let arcs: Arc[] = [], text = '', icon = '';
+    const area = new Gtk.DrawingArea({width_request: size, height_request: size, halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER});
     area.connect('draw', (w, cr) => {
-        const c = w.get_style_context().get_color(w.get_state_flags()), r = size / 2 - 4, m = size / 2;
-        cr.setLineWidth(5);
+        const c = w.get_style_context().get_color(w.get_state_flags()), m = size / 2;
+        cr.setLineWidth(width);
         cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setSourceRGBA(c.red, c.green, c.blue, 0.13);
-        cr.arc(m, m, r, 0, 2 * Math.PI);
-        cr.stroke();
-        if (frac > 0.005) {
-            const hot = frac >= 0.9;
-            cr.setSourceRGBA(hot ? 0.93 : c.red, hot ? 0.45 : c.green, hot ? 0.38 : c.blue, 0.9);
-            cr.arc(m, m, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, frac));
+        arcs.forEach((a, i) => {
+            const r = m - width / 2 - 1 - i * (width + 3), to = a.to ?? a.from;
+            cr.setSourceRGBA(a.from[0], a.from[1], a.from[2], 0.18);
+            cr.arc(m, m, r, 0, 2 * Math.PI);
             cr.stroke();
+            if (a.frac <= 0.004)
+                return;
+            const g = new Cairo.LinearGradient(m, m - r, m, m + r);
+            g.addColorStopRGBA(0, a.from[0], a.from[1], a.from[2], 1);
+            g.addColorStopRGBA(1, to[0], to[1], to[2], 1);
+            cr.setSource(g);
+            cr.arc(m, m, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, a.frac));
+            cr.stroke();
+        });
+        if (icon) {
+            paintIcon(cr, icon, m + 1, m, size * 0.3, [c.red, c.green, c.blue], 0.95);
+        } else if (text) {
+            const layout = w.create_pango_layout(text);
+            layout.set_font_description(Pango.FontDescription.from_string(`Sans Bold ${Math.round(size / 6.2)}`));
+            const [, logical] = layout.get_pixel_extents() as [unknown, Pango.Rectangle];
+            cr.setSourceRGBA(c.red, c.green, c.blue, 0.95);
+            cr.moveTo(m - logical.width / 2, m - logical.height / 2);
+            PangoCairo.show_layout(cr, layout);
         }
-        const layout = w.create_pango_layout(text);
-        layout.set_font_description(Pango.FontDescription.from_string(`Sans Bold ${size >= 60 ? 11 : 10}`));
-        const [, logical] = layout.get_pixel_extents() as [unknown, Pango.Rectangle];
-        cr.setSourceRGBA(c.red, c.green, c.blue, 0.95);
-        cr.moveTo(m - logical.width / 2, m - logical.height / 2);
-        PangoCairo.show_layout(cr, layout);
         cr.$dispose();
         return false;
     });
-    return {widget: area, set(f: number, t: string) {
-        if (f !== frac || t !== text) {
-            frac = f;
-            text = t;
+    return {widget: area, set(next: Arc[], label = '', mark = '') {
+        const key = JSON.stringify([next, label, mark]);
+        if (key !== JSON.stringify([arcs, text, icon])) {
+            arcs = next;
+            text = label;
+            icon = mark;
             area.queue_draw();
         }
     }};
@@ -700,7 +714,7 @@ export class Panel {
             const words = vbox(0);
             words.valign = Gtk.Align.CENTER;
             words.add(addClass(label('Weather'), 'home-name'));
-            words.add(addClass(label(placeName(w), 'quiet', {max_width_chars: 16}), 'small'));
+            words.add(addClass(label(placeName(w).split(',')[0], 'quiet', {max_width_chars: 12}), 'small'));
             top.pack_start(words, true, true, 0);
             const hide = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Hide', valign: Gtk.Align.START}), 'tool-icon');
             hide.add(iconWidget('x', 14, 24));
@@ -708,7 +722,7 @@ export class Panel {
             top.add(hide);
             card.add(top);
             card.add(addClass(label(w.auto ? 'Uses your system location or time zone. Change it in Settings' : 'For the city set in Settings', 'quiet',
-                {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 18, width_chars: 18, lines: 2}), 'small'));
+                {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 16, width_chars: 16, lines: 3}), 'small'));
             const show = addClass(new Gtk.Button({label: 'Show weather', valign: Gtk.Align.END, vexpand: true,
                 tooltip_text: 'Gets the forecast from open-meteo.com'}), 'chip-button');
             show.connect('clicked', () => this._saveWeather({on: true}));
@@ -778,30 +792,46 @@ export class Panel {
 
     _systemCard(ticks: (() => void)[]) {
         const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Open System'}), 'home-card', 'system-card');
-        const box = vbox(6);
-        const rings = new Gtk.Box({spacing: 8, homogeneous: true});
-        const cpu = ring(54), mem = ring(54);
-        for (const [r, name] of [[cpu, 'CPU'], [mem, 'Memory']] as const) {
-            const col = vbox(2);
-            col.add(r.widget);
-            col.add(addClass(label(name, 'quiet', {xalign: 0.5}), 'small'));
-            rings.add(col);
-        }
-        box.add(rings);
-        const foot = addClass(label('', 'quiet', {xalign: 0.5, max_width_chars: 24}), 'small');
-        box.add(foot);
+        const box = new Gtk.Box({spacing: 10});
+        const rings = dial(70, 7);
+        box.add(rings.widget);
+        const legend = vbox(4);
+        legend.valign = Gtk.Align.CENTER;
+        const hex = (rgb: number[]) => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
+        const line = (name: string, rgb: number[]) => {
+            const row = new Gtk.Box({spacing: 6});
+            const value = addClass(label(''), 'system-value');
+            row.add(value);
+            row.add(addClass(label(name, 'quiet'), 'small'));
+            legend.add(row);
+            return {set: (text: string) => value.set_markup(`<span foreground="${hex(rgb)}">${text}</span>`)};
+        };
+        const cpu = line('CPU', CPU_COLOR), memory = line('Memory', MEMORY_COLOR);
+        let battery: {set: (text: string) => void} | null = null, batteryColor = BATTERY_COLOR;
+        box.pack_start(legend, true, true, 0);
         b.add(box);
         let n = 0;
         const update = () => {
             try {
                 const s = readSystem();
-                cpu.set(s.cpu, `${Math.round(s.cpu * 100)}%`);
-                mem.set(s.memory, `${Math.round(s.memory * 100)}%`);
-                foot.label = s.battery !== null ? `Battery ${Math.round(s.battery * 100)}% · ${s.charging}`
-                    : `Disk ${Math.round(s.disk * 100)}% · ${Math.round(s.free)} GB free`;
-                b.tooltip_text = `Processor ${Math.round(s.cpu * 100)}%\nMemory ${s.used.toFixed(1)} of ${s.total.toFixed(1)} GiB\nOpen System`;
+                if (s.battery !== null && !battery) {
+                    batteryColor = s.battery < 0.2 && !/charg|full/i.test(s.charging) ? LOW_COLOR : BATTERY_COLOR;
+                    battery = line('Battery', batteryColor);
+                    legend.show_all();
+                }
+                const pct = (v: number) => `${Math.round(v * 100)}%`;
+                cpu.set(pct(s.cpu));
+                memory.set(pct(s.memory));
+                if (battery && s.battery !== null)
+                    battery.set(pct(s.battery));
+                rings.set([{frac: s.cpu, from: CPU_COLOR}, {frac: s.memory, from: MEMORY_COLOR},
+                    ...s.battery !== null ? [{frac: s.battery, from: batteryColor}] : [{frac: s.disk, from: BATTERY_COLOR}]]);
+                b.tooltip_text = [`Processor ${pct(s.cpu)}`, `Memory ${s.used.toFixed(1)} of ${s.total.toFixed(1)} GiB`,
+                    s.battery !== null ? `Battery ${pct(s.battery)}, ${s.charging}` : `Disk ${pct(s.disk)}, ${Math.round(s.free)} GB free`,
+                    'Open System'].join('\n');
             } catch {
-                foot.label = 'Not available';
+                cpu.set('–');
+                memory.set('–');
             }
         };
         update();
@@ -823,43 +853,60 @@ export class Panel {
     }
 
     _timerCard(ticks: (() => void)[]) {
-        const card = addClass(vbox(6), 'home-card', 'timer-card');
-        let running: boolean | null = null, dial: ReturnType<typeof ring> | null = null;
+        const card = addClass(vbox(8), 'home-card', 'timer-card');
+        let running: boolean | null = null, ring: ReturnType<typeof dial> | null = null, sub: Gtk.Label | null = null;
         const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const progress = () => {
+            const left = timerLeft();
+            ring?.set([{frac: 1 - left / timer.total, from: FOCUS_FROM, to: FOCUS_TO}], mmss(left));
+        };
         const fill = () => {
             running = Boolean(timer.id);
             card.get_children().forEach(c => c.destroy());
-            dial = ring(64);
-            dial.widget.halign = Gtk.Align.CENTER;
-            card.add(dial.widget);
+            const top = new Gtk.Box({spacing: 10});
+            ring = dial(66, 7);
+            const face = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: running ? 'Focusing' : 'Focus for 25 minutes'}), 'dial-button');
+            face.add(ring.widget);
+            face.connect('clicked', () => {
+                if (!timer.id) {
+                    startTimer(25);
+                    fill();
+                }
+            });
+            top.add(face);
+            const words = vbox(1);
+            words.valign = Gtk.Align.CENTER;
+            words.add(addClass(label(running ? 'Focusing' : 'Focus'), 'timer-title'));
+            const ends = GLib.DateTime.new_now_local().add_seconds(timerLeft())?.format('%H:%M') ?? '';
+            sub = addClass(label(running ? `Ends ${ends}` : 'Tap to start', 'quiet', {max_width_chars: 14}), 'small');
+            words.add(sub);
+            top.pack_start(words, true, true, 0);
+            card.add(top);
+            const pills = new Gtk.Box({spacing: 4, homogeneous: !running, valign: Gtk.Align.END, vexpand: true});
             if (running) {
-                const left = timerLeft();
-                dial.set(1 - left / timer.total, mmss(left));
-                const stop = addClass(new Gtk.Button({label: 'Stop', valign: Gtk.Align.END, vexpand: true}), 'chip-button');
+                progress();
+                const stop = addClass(new Gtk.Button({label: 'Stop', hexpand: true}), 'chip-button');
                 stop.connect('clicked', () => { stopTimer(); fill(); });
-                card.add(stop);
+                pills.add(stop);
                 this.focusTargets.set('timer-stop', stop);
             } else {
-                dial.set(0, 'Focus');
-                const starts = new Gtk.Box({spacing: 4, homogeneous: true, valign: Gtk.Align.END, vexpand: true});
+                ring.set([{frac: 0, from: FOCUS_FROM, to: FOCUS_TO}], '', 'play');
                 for (const m of [25, 45, 90]) {
-                    const go = addClass(new Gtk.Button({label: `${m}`, tooltip_text: `Focus for ${m} minutes`}), 'chip-button');
+                    const go = addClass(new Gtk.Button({label: `${m}m`, tooltip_text: `Focus for ${m} minutes`}), 'chip-button');
                     go.connect('clicked', () => { startTimer(m); fill(); });
-                    starts.add(go);
+                    pills.add(go);
                     this.focusTargets.set(`timer-${m}`, go);
                 }
-                card.add(starts);
             }
+            card.add(pills);
             card.show_all();
         };
         fill();
         ticks.push(() => {
             if (Boolean(timer.id) !== running)
                 fill();
-            else if (running && dial) {
-                const left = timerLeft();
-                dial.set(1 - left / timer.total, mmss(left));
-            }
+            else if (running)
+                progress();
         });
         return card;
     }
