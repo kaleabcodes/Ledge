@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="6" y="6" width="116" height="116" rx="30" fill="#f6f6f6" stroke="#d9d9d9" stroke-width="2"/><path d="M92 6a30 30 0 0 1 30 30v56a30 30 0 0 1-30 30z" fill="#262626"/><rect x="40" y="30" width="62" height="68" rx="16" fill="#9a9a9a"/><rect x="26" y="38" width="70" height="52" rx="16" fill="#262626"/><rect x="38" y="52" width="34" height="6" rx="3" fill="#f6f6f6"/><rect x="38" y="66" width="22" height="6" rx="3" fill="#f6f6f6" fill-opacity=".55"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#202020"/></linearGradient>
+<clipPath id="sq"><rect x="6" y="6" width="116" height="116" rx="30"/></clipPath>
+</defs>
+<rect x="6" y="6" width="116" height="116" rx="30" fill="url(#bg)"/>
+<g clip-path="url(#sq)">
+<path d="M122 14 c0 8 -6 12 -12 12 h-6 a20 20 0 0 0 -20 20 v36 a20 20 0 0 0 20 20 h6 c6 0 12 4 12 12 z" fill="#f6f6f6"/>
+</g>
+<g fill="none" stroke-width="4.5" stroke-linecap="round">
+<circle cx="103" cy="46" r="7" stroke="#e2e2e2"/><path d="M103 39 a7 7 0 1 1 -6.7 9.1" stroke="#fc736b"/>
+<circle cx="103" cy="64" r="7" stroke="#e2e2e2"/><path d="M103 57 a7 7 0 1 1 -5.3 11.6" stroke="#8f80f7"/>
+<circle cx="103" cy="82" r="7" stroke="#e2e2e2"/><path d="M103 75 a7 7 0 1 1 -7 7" stroke="#45d18f"/>
+</g>
+<rect x="24" y="45" width="40" height="7" rx="3.5" fill="#f6f6f6" fill-opacity=".9"/>
+<rect x="24" y="60.5" width="30" height="7" rx="3.5" fill="#f6f6f6" fill-opacity=".45"/>
+<rect x="24" y="76" width="36" height="7" rx="3.5" fill="#f6f6f6" fill-opacity=".25"/>
+</svg>
