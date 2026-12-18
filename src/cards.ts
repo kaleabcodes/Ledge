@@ -71,6 +71,7 @@ const lastWork = dir => Math.max(...[dir, `${dir}/.git/index`].map(p => {
 const composeFile = dir => ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].some(f => exists(dir, f));
 
 export const timer = {end: 0, total: 0, id: 0, onChange() {}};
+export const timerLeft = () => left();
 const left = () => Math.max(0, Math.ceil((timer.end - GLib.get_monotonic_time()) / 1e6));
 export const timerLive = () => timer.id
     ? {icon: 'timer', text: `${Math.ceil(left() / 60)} min`, progress: 1 - left() / timer.total} : null;
@@ -213,11 +214,45 @@ function cursorUsage() {
 }
 
 const usageRequests = new Map();
-function aiUsage() {
+let lastUsage: {key: string, time: number, value: any} | null = null;
+function aiUsage(maxAge = 0) {
     const on = aiIds(), key = on.join(',');
-    if (!usageRequests.has(key))
-        usageRequests.set(key, readUsage(on).finally(() => usageRequests.delete(key)));
+    if (maxAge && lastUsage?.key === key && Date.now() - lastUsage.time < maxAge * 1000)
+        return Promise.resolve(lastUsage.value);
+    if (!usageRequests.has(key)) {
+        usageRequests.set(key, readUsage(on).then(value => {
+            lastUsage = {key, time: Date.now(), value};
+            return value;
+        }).finally(() => usageRequests.delete(key)));
+    }
     return usageRequests.get(key);
+}
+
+export const reached: Record<string, {time: number, resets: number}> = {};
+export function readReached(lines: string, into = reached) {
+    let changed = false;
+    for (const line of lines.split('\n')) {
+        let d;
+        try {
+            d = JSON.parse(line.slice(line.indexOf('{')));
+        } catch {
+            continue;
+        }
+        const q = d?.quotaLimits ?? d?.apiErrorParams?.rate_limit_info, time = Date.parse(d?.timestamp) / 1000;
+        if (q?.status !== 'rejected' || !['five_hour', 'seven_day'].includes(q.rateLimitType) ||
+            !Number.isFinite(q.resetsAt) || !Number.isFinite(time) || time <= (into[q.rateLimitType]?.time ?? 0))
+            continue;
+        into[q.rateLimitType] = {time, resets: q.resetsAt};
+        changed = true;
+    }
+    return changed;
+}
+export async function checkReached(minutes) {
+    if (!aiIds().includes('claude') || !GLib.file_test(PLACES.claude, GLib.FileTest.IS_DIR))
+        return false;
+    const out = await exec(['find', PLACES.claude, '-name', '*.jsonl', '-mmin', `-${minutes}`,
+        '-exec', 'grep', '-ahF', '"rateLimitType"', '{}', '+'], {timeout: 30}).catch(() => '');
+    return readReached(out);
 }
 
 async function readUsage(on) {
@@ -233,7 +268,7 @@ async function readUsage(on) {
 const limitsPath = GLib.build_filenamev([GLib.get_user_data_dir(), 'ledge', 'claude-limits.json']);
 
 export type Limit = {title: string, used: number, resets: number | null, saved?: number};
-export function planLimits(usage, now = Date.now() / 1000, path = limitsPath): Record<string, Limit[]> {
+export function planLimits(usage, now = Date.now() / 1000, path = limitsPath, hit = reached): Record<string, Limit[]> {
     const make = (title, w, saved?): Limit | null => {
         if (!Number.isFinite(w?.used))
             return null;
@@ -245,10 +280,13 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath): R
         c = JSON.parse(readText(path));
     } catch {
     }
-    const win = w => w && {used: w.used_percentage, resets: w.resets_at};
+    const win = (w, type) => {
+        const r = hit[type], stale = r && r.resets > now && !(w?.resets_at > r.resets + 60);
+        return stale ? {used: 100, resets: r.resets} : w && {used: w.used_percentage, resets: w.resets_at};
+    };
     const codex = usage?.codex?.limits;
     return {
-        claude: [make('5 hours', win(c.five_hour), c.saved), make('Week', win(c.seven_day), c.saved)].filter(l => l !== null),
+        claude: [make('5 hours', win(c.five_hour, 'five_hour'), c.saved), make('Week', win(c.seven_day, 'seven_day'), c.saved)].filter(l => l !== null),
         codex: [make('5 hours', codex?.[300], codex?.[300]?.time / 1000),
             make('Week', codex?.[10080], codex?.[10080]?.time / 1000)].filter(l => l !== null),
         ...Object.fromEntries(['antigravity', 'cursor'].map(k =>
@@ -339,11 +377,26 @@ export function aiHome(usage, show = '5h', now = Date.now() / 1000) {
 }
 
 let lastCpu: {idle: number, total: number} | null = null;
+export function readSystem() {
+    const n = readText('/proc/stat').split('\n')[0].trim().split(/\s+/).slice(1, 9).map(Number);
+    const now = {idle: n[3] + n[4], total: n.reduce((a, b) => a + b, 0)};
+    const cpu = lastCpu && now.total > lastCpu.total
+        ? 1 - (now.idle - lastCpu.idle) / (now.total - lastCpu.total) : 1 - now.idle / now.total;
+    lastCpu = now;
+    const info = readText('/proc/meminfo');
+    const mem = k => Number(info.match(new RegExp(`^${k}:\\s+(\\d+)`, 'm'))![1]) / 1048576;
+    const total = mem('MemTotal'), used = total - mem('MemAvailable');
+    const fs = Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info('filesystem::*', null);
+    const size = fs.get_attribute_uint64('filesystem::size') / 1e9, free = fs.get_attribute_uint64('filesystem::free') / 1e9;
+    const bat = ['BAT0', 'BAT1'].map(b => `/sys/class/power_supply/${b}`).find(p => exists(p, 'capacity'));
+    return {cpu: Math.max(0, Math.min(1, cpu)), memory: used / total, used, total, disk: 1 - free / size, free,
+        battery: bat ? Number(readText(`${bat}/capacity`)) / 100 : null, charging: bat ? readText(`${bat}/status`).trim() : ''};
+}
 const notePath = GLib.build_filenamev([CONFIG_DIR, 'data', 'note.txt']);
 
 export const CARDS: Record<string, (value?: any) => Promise<any>> = {
     async ai() {
-        const usage = await aiUsage();
+        const usage = await aiUsage(360);
         const limits = planLimits(usage);
         const when = (t, f) => GLib.DateTime.new_from_unix_local(Math.floor(t)).format(f);
         const blocks = aiIds().filter(k => usage[k] || limits[k]?.length).map(k => {
@@ -527,26 +580,15 @@ export const CARDS: Record<string, (value?: any) => Promise<any>> = {
     },
 
     async system() {
-        const n = readText('/proc/stat').split('\n')[0].trim().split(/\s+/).slice(1, 9).map(Number);
-        const cpu = {idle: n[3] + n[4], total: n.reduce((a, b) => a + b, 0)};
-        const d = lastCpu && cpu.total > lastCpu.total
-            ? 1 - (cpu.idle - lastCpu.idle) / (cpu.total - lastCpu.total) : 1 - cpu.idle / cpu.total;
-        lastCpu = cpu;
-        const mem = k => Number(readText('/proc/meminfo').match(new RegExp(`^${k}:\\s+(\\d+)`, 'm'))![1]) / 1048576;
-        const total = mem('MemTotal'), used = total - mem('MemAvailable');
-        const fs = Gio.File.new_for_path(GLib.get_home_dir()).query_filesystem_info('filesystem::*', null);
-        const size = fs.get_attribute_uint64('filesystem::size') / 1e9, free = fs.get_attribute_uint64('filesystem::free') / 1e9;
+        const s = readSystem();
         const pct = v => `${Math.round(v * 100)}%`;
         const rows = [
-            {title: 'Processor', value: pct(d), bar: d},
-            {title: 'Memory', value: pct(used / total), sub: `${used.toFixed(1)} of ${total.toFixed(1)} GiB`, bar: used / total},
-            {title: 'Disk', value: pct(1 - free / size), sub: `${Math.round(free)} GB free`, bar: 1 - free / size},
+            {title: 'Processor', value: pct(s.cpu), bar: s.cpu},
+            {title: 'Memory', value: pct(s.memory), sub: `${s.used.toFixed(1)} of ${s.total.toFixed(1)} GiB`, bar: s.memory},
+            {title: 'Disk', value: pct(s.disk), sub: `${Math.round(s.free)} GB free`, bar: s.disk},
         ];
-        const bat = ['BAT0', 'BAT1'].map(b => `/sys/class/power_supply/${b}`).find(p => exists(p, 'capacity'));
-        if (bat) {
-            const c = Number(readText(`${bat}/capacity`)) / 100;
-            rows.push({title: 'Battery', value: pct(c), sub: readText(`${bat}/status`).trim(), bar: c});
-        }
+        if (s.battery !== null)
+            rows.push({title: 'Battery', value: pct(s.battery), sub: s.charging, bar: s.battery});
         return {sections: [{rows}]};
     },
 };

@@ -12,9 +12,9 @@ import {ICONS, paintIcon} from './icons.js';
 import {chosenTheme, PRESETS, rgb, toHex} from './colors.js';
 import {draw, hubSpot, setTheme} from './draw.js';
 import {placement} from './desktop.js';
-import {COMMAND, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut,
-    hasClaude, getClaudeLimits, setClaudeLimits} from './system.js';
+import {COMMAND, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut} from './system.js';
 import type {Action} from './config.js';
+import {findPlace, zoneCity} from './weather.js';
 
 const ISSUES = 'https://github.com/kaleabcodes/Ledge/issues';
 const SAMPLE_LIVE = [{icon: 'claude', text: '11%', progress: 0.11}, {icon: 'codex', text: '72%', progress: 0.72}];
@@ -444,6 +444,46 @@ switch:checked > slider { background: ${paper}; }
     }
     shortcutGroup.add(shortcut);
     const editors = EDITORS.filter(cmd => cmd === config.editor || GLib.find_program_in_path(cmd));
+    const weatherGroup = new Adw.PreferencesGroup({title: 'Weather',
+        description: 'Shown at the top of Home. While this is on, your city is sent to open-meteo.com to get the forecast every 30 minutes'});
+    into = weatherGroup;
+    const weatherOn = toggle('Weather on Home', 'Now and the next three days', config.weather.on,
+        v => { config.weather.on = v; config.weather.hint = true; save(); });
+    const zone = zoneCity();
+    const autoRow = toggle('Use my location', `From the system location service if it is on, otherwise your time zone${zone ? ` (${zone})` : ''}`,
+        config.weather.auto, v => {
+            config.weather.auto = v || config.weather.lat === null;
+            if (autoRow.active !== config.weather.auto)
+                autoRow.active = config.weather.auto;
+            save();
+        });
+    const city = new Adw.EntryRow({title: 'Or choose a city', text: config.weather.auto ? '' : config.weather.place, show_apply_button: true});
+    city.connect('apply', () => {
+        const name = city.text.trim();
+        if (!name)
+            return;
+        city.title = 'Finding the city…';
+        city.remove_css_class('error');
+        findPlace(name).then(found => {
+            if (!found) {
+                city.title = 'City not found. Try another spelling';
+                city.add_css_class('error');
+                return;
+            }
+            Object.assign(config.weather, found, {on: true, auto: false});
+            city.title = 'Or choose a city';
+            city.text = found.place;
+            weatherOn.active = true;
+            autoRow.active = false;
+            save();
+        }).catch(e => {
+            city.title = `Could not search: ${e.message}`;
+            city.add_css_class('error');
+        });
+    });
+    weatherGroup.add(city);
+    combo('Units', ['Celsius', 'Fahrenheit'], config.weather.unit === 'f' ? 1 : 0,
+        i => { config.weather.unit = i ? 'f' : 'c'; save(); });
     into = projectsGroup;
     combo('Opens in', ['Automatic', ...editors], editors.indexOf(config.editor) + 1, i => {
         config.editor = editors[i - 1] ?? '';
@@ -542,30 +582,24 @@ switch:checked > slider { background: ${paper}; }
     musicRow.connect('notify::active', () => { colors.music = musicRow.active; save(); });
     colorGroup.add(musicRow);
 
-    let claudeRow: Adw.ActionRow | null = null;
     const tools = new Adw.PreferencesGroup({title: 'AI providers', description: 'Shown in AI usage when they are on this computer'});
     const about = {claude: 'Limits and tokens', codex: '5-hour and weekly limits, plus tokens, from its logs',
         antigravity: 'Limits, from its own agy /usage command every 15 minutes', copilot: 'Tokens, from the Copilot CLI',
         cursor: 'Monthly limit. Sends your Cursor login token to Cursor’s own server',
         opencode: 'Tokens, from its database'};
-    const setUp = new Gtk.Button({label: 'Set up', valign: Gtk.Align.CENTER, tooltip_text: 'Show Claude’s 5-hour and weekly limits'});
     for (const [id, name] of Object.entries(PROVIDERS)) {
         const sw = new Gtk.Switch({active: !config.aiOff.includes(id), valign: Gtk.Align.CENTER});
         sw.update_property([Gtk.AccessibleProperty.LABEL], [`Show ${name}`]);
         const r = new Adw.ActionRow({title: name, subtitle: about[id], activatable_widget: sw});
         r.add_prefix(iconWidget(id, 20));
-        if (id === 'claude')
-            r.add_suffix(setUp);
         r.add_suffix(sw);
         sw.connect('notify::active', () => {
             config.aiOff = sw.active ? config.aiOff.filter(k => k !== id) : [...config.aiOff, id];
             save();
         });
         tools.add(r);
-        if (id === 'claude') {
+        if (id === 'claude')
             opened.providerRow = r;
-            claudeRow = r;
-        }
     }
 
     const ai = new Adw.PreferencesGroup({title: 'AI limits'});
@@ -573,34 +607,6 @@ switch:checked > slider { background: ${paper}; }
         active: config.warnings});
     warn.connect('notify::active', () => { config.warnings = warn.active; save(); });
     ai.add(warn);
-    const explain = 'Adds a status line script to Claude Code, keeping yours and backing up settings.json';
-    let claudeError: string | null = null;
-    const claude = new Adw.SwitchRow({title: 'Show Claude percentage', active: getClaudeLimits(), sensitive: hasClaude(),
-        subtitle: hasClaude() ? explain : 'Claude Code was not found on this computer'});
-    claude.connect('notify::active', () => {
-        if (claude.active === getClaudeLimits())
-            return;
-        try {
-            setClaudeLimits(claude.active);
-            claudeError = null;
-            claude.subtitle = explain;
-        } catch (e) {
-            claudeError = e.message;
-            claude.subtitle = e.message;
-            claude.active = getClaudeLimits();
-        }
-    });
-    ai.add(claude);
-    setUp.connect('clicked', () => { claude.active = true; });
-    const syncClaude = () => {
-        const on = getClaudeLimits();
-        setUp.visible = hasClaude() && !on;
-        if (claudeRow)
-            claudeRow.subtitle = claudeError ? `Could not set up: ${claudeError}`
-                : on || !hasClaude() ? about.claude : 'Tokens. Set up to see its 5-hour and weekly limits';
-    };
-    claude.connect('notify::active', syncClaude);
-    syncClaude();
     into = ai;
     const showRow = combo('Island shows', ['Most used limit', '5-hour limit', 'Weekly limit'],
         Math.max(0, AI_SHOW.indexOf(config.aiShow)), i => { config.aiShow = AI_SHOW[i]; save(); });
@@ -643,6 +649,7 @@ switch:checked > slider { background: ${paper}; }
         ['behavior', 'Behavior', 'zap', [look, shortcutGroup]],
         ['media', 'Music and clipboard', 'music', [musicGroup, clipGroup]],
         ['ai', 'AI usage', 'ai-brain', [tools, ai]],
+        ['weather', 'Weather', 'weather-few-clouds-symbolic', [weatherGroup]],
         ['about', 'About', 'help-about-symbolic', [aboutGroup]],
     ];
     const stack = new Gtk.Stack({transition_type: Gtk.StackTransitionType.CROSSFADE, transition_duration: 120});
@@ -718,7 +725,7 @@ app.connect('activate', () => {
 });
 app.connect('command-line', (_app, cmd) => {
     app.activate();
-    const section = ['features', 'appearance', 'behavior', 'media', 'ai', 'about'].find(id => cmd.get_arguments().includes(id));
+    const section = ['features', 'appearance', 'behavior', 'media', 'ai', 'weather', 'about'].find(id => cmd.get_arguments().includes(id));
     if (section)
         opened.showSection?.(section);
     if (cmd.get_arguments().includes('providers')) {
@@ -743,4 +750,4 @@ app.connect('command-line', (_app, cmd) => {
     }
     return 0;
 });
-app.run(['ledge-settings', ...ARGV]);
+await app.runAsync(['ledge-settings', ...ARGV]);

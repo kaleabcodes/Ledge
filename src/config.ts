@@ -134,6 +134,13 @@ function write(name, data) {
 export const AI_SHOW = ['most', '5h', 'week'];
 export const VERSION = '@VERSION@';
 
+function cleanWeather(w) {
+    const lat = Number(w?.lat), lon = Number(w?.lon), place = typeof w?.place === 'string' ? w.place.slice(0, 120) : '';
+    const known = place !== '' && Number.isFinite(lat) && Number.isFinite(lon) && w?.lat !== null && w?.lon !== null;
+    return {on: w?.on === true, auto: w?.auto !== false || !known, place: known ? place : '', lat: known ? lat : null, lon: known ? lon : null,
+        unit: (w?.unit === 'f' ? 'f' : 'c') as 'c' | 'f', hint: w?.hint !== false};
+}
+
 export function loadConfig() {
     const c = read('config.json');
     const legacy = Object.hasOwn(SIZES, c.size) ? SIZES[c.size] : null;
@@ -155,6 +162,7 @@ export function loadConfig() {
             ? Math.max(MIN_SIZE_PERCENT, Math.min(MAX_SIZE_PERCENT, Math.round(c.sizePercent)))
             : legacy ? Math.round(100 * legacy / SIZES.medium) : 100,
         colors: cleanColors(c.colors),
+        weather: cleanWeather(c.weather),
         actions: cleanList(Array.isArray(c.actions) ? c.actions : defaultActions()),
     };
 }

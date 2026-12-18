@@ -19,14 +19,15 @@ if (!layerWorks()) {
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, limitsPath, timer, timerLive} = await import('./cards.js');
+const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, checkReached, limitsPath, timer, timerLive} = await import('./cards.js');
+const {addTray} = await import('./tray.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
 const {Media, clock, shared} = await import('./media.js');
 const {setTheme} = await import('./draw.js');
 const {chosenTheme, coverTheme} = await import('./colors.js');
-const {APP_ID, loadState, saveState, welcomed} = await import('./config.js');
-const {moveFromQuickAccess, refreshClaudeScript} = await import('./system.js');
+const {APP_ID, MAX_PINS, VERSION, loadState, saveState, welcomed} = await import('./config.js');
+const {moveFromQuickAccess, syncClaudeScript} = await import('./system.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = (section?: string) => Gio.Subprocess.new(
@@ -37,7 +38,7 @@ const app = new Gtk.Application({
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE,
 });
 let tab!: InstanceType<typeof EdgeTab>;
-let card: InstanceType<typeof Card> | null = null, serverDown = false, limitsMonitor: Gio.FileMonitor | null = null;
+let card: InstanceType<typeof Card> | null = null, serverDown = false, limitsMonitor: Gio.FileMonitor | null = null, tray: any = null;
 
 function run(action, startTab: string | null = null) {
     if (!Object.hasOwn(CARDS, action.type)) {
@@ -55,6 +56,29 @@ function run(action, startTab: string | null = null) {
     card = opened;
 }
 
+let claudeScriptError: string | null = null, restart = false, updateMonitor: Gio.FileMonitor | null = null;
+function watchUpdates() {
+    let id = 0;
+    updateMonitor = Gio.File.new_for_path(here).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
+    updateMonitor.connect('changed', () => {
+        if (id)
+            GLib.source_remove(id);
+        id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
+            id = 0;
+            try {
+                const text = new TextDecoder().decode(GLib.file_get_contents(`${here}/config.js`)[1]);
+                const version = /VERSION = '([^']+)'/.exec(text)?.[1];
+                if (version && version !== VERSION && GLib.file_test(`${here}/main.js`, GLib.FileTest.EXISTS)) {
+                    restart = true;
+                    app.quit();
+                }
+            } catch {
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+}
+
 let usage: any = null;
 const aiOn = () => tab.visible.some(a => a.type === 'ai');
 function checkLimits() {
@@ -69,16 +93,16 @@ let media!: InstanceType<typeof Media>;
 const musicOn = () => tab.visible.some(a => a.type === 'media');
 function musicLive() {
     const p = media?.active;
-    if (!p || !musicOn() || !tab.pins?.includes('media'))
+    if (!p || !musicOn())
         return null;
     const pos = media.position(p);
-    return {icon: 'music', cover: media.cover(p), text: p.status === 'Playing' ? clock(pos) : 'Paused',
+    return {icon: 'music', cover: media.cover(p), text: p.status !== 'Playing' ? 'Paused' : p.meta.length ? clock(pos) : 'Playing',
         ...p.meta.length ? {progress: pos / p.meta.length} : {}};
 }
 function updateLive() {
     const tools = aiOn() ? aiLive(usage, tab.pins?.filter(k => k !== 'media') ?? null, tab.config.aiShow) : [];
     tab.worried = aiOn() && aiRows(usage).some(r => (r.used ?? 0) >= 90);
-    const music = musicLive(), live = [...tools, ...music ? [music] : []];
+    const music = musicLive(), live = [...tools.slice(0, music ? MAX_PINS - 1 : MAX_PINS), ...music ? [music] : []];
     const t = timerLive();
     tab.setLive(serverDown ? [{icon: 'activity', text: 'Down'}] : t ? [t] : live.length ? live : null);
 }
@@ -127,7 +151,7 @@ async function pollUsage() {
 
 let panel: InstanceType<typeof Panel> | null = null;
 const pinned = () => tab.pins
-    ? tab.pins.filter(k => k === 'media' || aiRows(usage).some(r => r.icon === k))
+    ? tab.pins.filter(k => aiRows(usage).some(r => r.icon === k))
     : aiLive(usage, null, tab.config.aiShow).map(t => t.icon);
 function togglePin(id) {
     const now = pinned();
@@ -145,7 +169,7 @@ function togglePanel(item: LiveItem | null = null) {
     card?.close();
     const {area, side, centerX, centerY, light} = tab.anchor;
     panel = new Panel({area, side, centerX, centerY, light, scale: tab.k, actions: tab.visible, history, clipboardOn: clipboardOn(), run,
-        usageState: () => usageState, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
+        usageState: () => usageState, weather: () => tab.config.weather, openProjects: () => run(tab.config.actions.find(a => a.type === 'projects')),
         aiRows: () => aiRows(usage), aiTiles: () => aiHome(usage, tab.config.aiShow), pinned, togglePin, items: tab.live, media, only: item?.icon === 'music' ? 'media' : null, lyrics: tab.config.lyrics,
         onSettings: openSettings,
         onClosed: () => {
@@ -199,11 +223,6 @@ app.connect('command-line', (_a, cmd) => {
         } catch (e) {
             logError(e, 'Moving Quick Access settings');
         }
-        try {
-            refreshClaudeScript();
-        } catch (e) {
-            logError(e, 'Updating the Claude status line script');
-        }
         tab = new EdgeTab({onOpen: togglePanel, onSettings: openSettings});
         if (!welcomed()) {
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2500, () => {
@@ -213,6 +232,9 @@ app.connect('command-line', (_a, cmd) => {
             });
         }
         history.watch();
+        watchUpdates();
+        addTray({onOpen: () => togglePanel(), onSettings: () => openSettings(), onQuit: () => app.quit()})
+            .then(t => { tray = t; }).catch(e => logError(e, 'Adding the tray icon'));
         timer.onChange = updateLive;
         media = shared.media = new Media({onChange: () => { applyColors(); updateLive(); panel?.refresh(); }, onTrack: announceSong});
         applyColors();
@@ -224,9 +246,20 @@ app.connect('command-line', (_a, cmd) => {
         island.announce = note => tab.announce(note);
         GLib.mkdir_with_parents(GLib.path_get_dirname(limitsPath), 0o700);
         limitsMonitor = Gio.File.new_for_path(limitsPath).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
-        limitsMonitor.connect('changed', () => {
+        const limitsChanged = () => {
             updateLive();
+            panel?.refresh();
             checkLimits();
+        };
+        limitsMonitor.connect('changed', limitsChanged);
+        const reachedNow = minutes => checkReached(minutes).then(changed => {
+            if (changed)
+                limitsChanged();
+        }).catch(logError);
+        reachedNow(7 * 1440);
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
+            reachedNow(5);
+            return GLib.SOURCE_CONTINUE;
         });
         let wasEnabled = false;
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 300, () => {
@@ -239,6 +272,14 @@ app.connect('command-line', (_a, cmd) => {
             pollServers().catch(logError);
             const changed = `${ai.off}` !== `${tab.config.aiOff}`;
             ai.off = tab.config.aiOff;
+            try {
+                syncClaudeScript(!ai.off.includes('claude'));
+                claudeScriptError = null;
+            } catch (e) {
+                if (claudeScriptError !== e.message)
+                    logError(e, 'Setting up the Claude status line');
+                claudeScriptError = e.message;
+            }
             const enabled = aiOn();
             if (enabled !== wasEnabled || changed || (enabled && usage === null))
                 pollUsage();
@@ -271,4 +312,7 @@ const glibUnix = await import(GLIB_UNIX).then(m => m.default).catch(() => ({}));
 const oldGLib = GLib as any;
 const unix = glibUnix.signal_add ?? glibUnix.signal_add_full ?? oldGLib.unix_signal_add ?? oldGLib.unix_signal_add_full;
 unix(GLib.PRIORITY_DEFAULT, 15, () => { app.quit(); return GLib.SOURCE_REMOVE; });
-System.exit(await app.runAsync([System.programInvocationName, ...ARGV]));
+const status = await app.runAsync([System.programInvocationName, ...ARGV]);
+if (restart)
+    Gio.Subprocess.new(['gjs', '-m', `${here}/main.js`], Gio.SubprocessFlags.NONE);
+System.exit(status);

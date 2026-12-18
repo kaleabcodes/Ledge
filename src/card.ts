@@ -137,6 +137,18 @@ const css = (paper, ink, red) => `
 .qa.panel .song-times .time { font-size: 10.5px; color: rgba(${ink},.6); font-feature-settings: "tnum"; }
 .qa.panel .home-shots { padding: 6px; }
 .qa.panel .welcome { padding: 12px 12px 12px 10px; }
+.qa.panel .weather { padding: 10px 10px 8px; }
+.qa.panel .weather-high { font-size: 12px; font-weight: 600; font-feature-settings: "tnum"; }
+.qa.panel button.system-card { padding: 10px 8px 8px; color: rgb(${ink}); }
+.qa.panel button.system-card:hover, .qa.panel button.system-card:focus { background: rgba(${ink},.08); }
+.qa.panel .timer-card { padding: 10px 10px 8px; }
+.qa.panel button.chip-button { min-height: 26px; padding: 0 8px; border-radius: 8px; background: rgba(${ink},.07); color: rgb(${ink}); font-size: 12px; font-weight: 600; }
+.qa.panel button.chip-button:hover, .qa.panel button.chip-button:focus { background: rgba(${ink},.15); }
+.qa.panel .weather-city { font-size: 16px; font-weight: 700; }
+.qa.panel .weather-sky { font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }
+.qa.panel .weather-day { padding: 3px 0 4px; border-radius: 10px; background: rgba(${ink},.035); }
+.qa.panel .weather-hint { padding: 8px 8px 8px 12px; }
+.qa.panel .weather-now { font-size: 26px; font-weight: 300; font-feature-settings: "tnum"; }
 .qa.panel .welcome-title { font-size: 16px; font-weight: 700; }
 .qa.panel button.step { padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(${ink},.12); color: rgb(${ink}); }
 .qa.panel button.step:hover, .qa.panel button.step:focus { background: rgba(${ink},.08); border-color: rgba(${ink},.22); }

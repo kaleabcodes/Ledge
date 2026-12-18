@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Gdk from 'gi://Gdk?version=3.0';
 import type Gtk from 'gi://Gtk?version=3.0';
 import type GtkLayerShell from 'gi://GtkLayerShell?version=0.1';
@@ -37,6 +38,36 @@ export function moveTo(win: Gtk.Window, x: number, y: number) {
     const g = monitor.get_geometry();
     LS.set_margin(win, LS.Edge.LEFT, Math.round(x - g.x));
     LS.set_margin(win, LS.Edge.TOP, Math.round(y - g.y));
+}
+
+const shapes = new WeakMap<Gtk.Window, string>();
+export function clipWhenOpaque(win: Gtk.Window, paint: (cr: Cairo.Context) => void) {
+    if (win.get_screen().is_composited()) {
+        if (shapes.has(win)) {
+            shapes.delete(win);
+            win.shape_combine_region(null);
+        }
+        return;
+    }
+    const w = win.get_allocated_width(), h = win.get_allocated_height();
+    if (w < 1 || h < 1)
+        return;
+    const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, w, h);
+    const cr = new Cairo.Context(surface);
+    paint(cr);
+    cr.$dispose();
+    const region = Gdk.cairo_region_create_from_surface(surface);
+    const key = Array.from({length: region.numRectangles()}, (_, i) => {
+        const r = region.getRectangle(i);
+        return `${r.x},${r.y},${r.width},${r.height}`;
+    }).join(' ');
+    if (shapes.get(win) !== key) {
+        shapes.set(win, key);
+        win.shape_combine_region(region);
+    }
+}
+export function followCompositor(win: Gtk.Window) {
+    win.get_screen().connect('composited-changed', () => win.queue_draw());
 }
 
 export const gdkEvent = (e: object) => e as unknown as Gdk.Event;

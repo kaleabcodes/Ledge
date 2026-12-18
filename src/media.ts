@@ -147,6 +147,7 @@ export class Media {
         p.changed = now();
         const track = `${p.meta.track} ${p.meta.title} ${p.meta.artist}`;
         if (!first && track !== oldTrack) {
+            this._stopSkipping(p);
             this._setPosition(p, 0);
             this.syncPosition(p);
         }
@@ -207,29 +208,74 @@ export class Media {
         this.onChange();
     }
 
-    _call(p, method, args: GLib.Variant | null = null) {
+    _call(p, method, args: GLib.Variant | null = null, failed = () => {}) {
         p?.proxy?.call(method, args, Gio.DBusCallFlags.NONE, 3000, null, (proxy, res) => {
             try {
                 proxy.call_finish(res);
             } catch (e) {
                 logError(e, `${p.identity}: ${method}`);
+                failed();
             }
         });
     }
 
+    _confirmStatus(p) {
+        if (p.confirmId)
+            GLib.source_remove(p.confirmId);
+        p.confirmId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+            p.confirmId = 0;
+            if (this.players.get(p.name) === p)
+                this._get(p.name, PLAYER, 'PlaybackStatus', v => {
+                    if (typeof v === 'string' && v !== p.status)
+                        this._update(p, {PlaybackStatus: v});
+                });
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     playPause(p = this.current) {
-        this._call(p, 'PlayPause');
+        if (!p?.proxy)
+            return;
+        this._call(p, 'PlayPause', null, () => this._confirmStatus(p));
+        p.position = this.position(p);
+        p.at = now();
+        p.status = p.status === 'Playing' ? 'Paused' : 'Playing';
+        p.changed = now();
+        this.onChange();
+        this._confirmStatus(p);
+    }
+
+    _skip(p, method) {
+        if (!p?.proxy)
+            return;
+        this._stopSkipping(p);
+        p.skipping = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 6, () => {
+            p.skipping = 0;
+            this.onChange();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._call(p, method, null, () => {
+            this._stopSkipping(p);
+            this.onChange();
+        });
+        this.onChange();
+    }
+
+    _stopSkipping(p) {
+        if (p.skipping)
+            GLib.source_remove(p.skipping);
+        p.skipping = 0;
     }
 
     next(p = this.current) {
-        this._call(p, 'Next');
+        this._skip(p, 'Next');
     }
 
     previous(p = this.current) {
-        if (p && this.position(p) > 5e6 && p.CanSeek !== false)
+        if (p && this.position(p) > 5e6 && p.CanSeek !== false && p.meta.length)
             this.seek(0, p);
         else
-            this._call(p, 'Previous');
+            this._skip(p, 'Previous');
     }
 
     seek(us, p = this.current) {

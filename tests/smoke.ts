@@ -6,6 +6,7 @@ Gdk.set_allowed_backends('x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('../src/tab.js');
 const {W, H, CY, DRAG_X, draw, drawFace, hubSpot, windowSize} = await import('../src/draw.js');
+const {clipWhenOpaque} = await import('../src/place.js');
 const {islandScale, loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
@@ -16,6 +17,22 @@ const wait = ms => new Promise<void>(r => GLib.timeout_add(0, ms, () => (r(), fa
 let failed = 0;
 const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'ok  ' : 'FAIL', name, info); if (!ok) failed++; };
 
+{
+    const win = new Gtk.Window({type: Gtk.WindowType.POPUP, app_paintable: true});
+    win.set_size_request(100, 100);
+    win.show_all();
+    const shapes: (number | null)[] = [], real = win.get_screen();
+    (win as any).shape_combine_region = r => shapes.push(r === null ? null : r.numRectangles());
+    const dot = cr => { cr.arc(50, 50, 30, 0, 7); cr.fill(); };
+    (win as any).get_screen = () => ({is_composited: () => false});
+    clipWhenOpaque(win, dot);
+    clipWhenOpaque(win, dot);
+    (win as any).get_screen = () => ({is_composited: () => true});
+    clipWhenOpaque(win, dot);
+    check('without a compositor the window is cut to what it paints, once', shapes.length === 2 && (shapes[0] ?? 0) > 1 && shapes[1] === null, JSON.stringify(shapes));
+    (win as any).get_screen = () => real;
+    win.destroy();
+}
 for (const [mood, pose] of Object.entries({idle: {lookX: 0.5, lookY: -0.5}, hover: {}, happy: {bounce: 2}, worried: {}, sleep: {z: 0.5}, blink: {blink: 1}})) {
     const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, 48, 48);
     const blank = Gdk.pixbuf_get_from_surface(surface, 0, 0, 48, 48)!.read_pixel_bytes();

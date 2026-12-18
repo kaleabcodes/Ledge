@@ -40,6 +40,7 @@ Click the island and it grows into a panel, with a tab for each feature and your
 | **AI limits** | Claude, Codex, Antigravity, Cursor, Copilot and OpenCode. Limits and the last 7 days, with a warning on the island at 80, 90 and 100% |
 | **Music** | Spotify, browsers and any MPRIS player: cover, seek bar, controls and synced lyrics. |
 | **Clipboard history** | The last 50 copies, 10 of them images, as cards you scroll sideways. Pin what you reuse. Secrets from password managers are skipped |
+| **Home at a glance** | Weather now and for the next three days, CPU and memory rings with your battery, and a focus timer you start with one tap |
 | **Ports** | Which program holds each port, from Node to Docker to databases, and a button to stop it |
 | **And more** | Projects, Docker, Git, GitHub, sites that go down, a focus timer, a note and system load |
 | **Quick actions** | Your own buttons under the panel: open an app, folder or link, or run a command |
@@ -64,7 +65,13 @@ A libadwaita Settings window, with a switch for every feature, reordering, a key
 
 ## Install
 
-Download the package for your distribution from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest), then install it from the folder you downloaded it to:
+Install or update with one command. It downloads the right package for your distribution from the latest release, checks it against `SHA256SUMS`, installs it with your package manager and restarts Ledge:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kaleabcodes/ledge/main/install.sh | sh
+```
+
+Or download the package for your distribution from the [latest release](https://github.com/kaleabcodes/ledge/releases/latest), then install it from the folder you downloaded it to:
 
 | Distribution | Package | Install |
 |---|---|---|
@@ -74,9 +81,9 @@ Download the package for your distribution from the [latest release](https://git
 | Arch, Manjaro, EndeavourOS | `ledge-<version>-1-any.pkg.tar.zst` | `sudo pacman -U ./ledge-*-any.pkg.tar.zst` |
 | Anything else | `ledge-<version>.tar.gz` | `tar xf ledge-*.tar.gz && cd ledge-*/ && sudo make install` |
 
-Then open **Ledge** from your apps. Settings opens and the island appears on the right edge; right-click the island to come back to Settings.
+Then open **Ledge** from your apps. Settings opens and the island appears on the right edge; right-click the island to come back to Settings. Ledge also adds a tray icon with **Open panel**, **Settings** and **Quit Ledge** when the AppIndicator library is installed (`gir1.2-ayatanaappindicator3-0.1` on Debian and Ubuntu; on GNOME it needs the AppIndicator extension, which Ubuntu has by default).
 
-Each release has a `SHA256SUMS` file: `sha256sum -c SHA256SUMS --ignore-missing` checks your download. To update, install the newer package the same way. To remove Ledge, use your package manager (`sudo apt remove ledge`, `sudo dnf remove ledge`, `sudo pacman -R ledge`) or `sudo make uninstall`.
+Each release has a `SHA256SUMS` file: `sha256sum -c SHA256SUMS --ignore-missing` checks your download. To update, run the command above again or install the newer package the same way; a running Ledge restarts itself on the new version. To remove Ledge, use your package manager (`sudo apt remove ledge`, `sudo dnf remove ledge`, `sudo pacman -R ledge`) or `sudo make uninstall`.
 
 ### Desktops
 
@@ -112,7 +119,7 @@ Bind `ledge --toggle` to a key under **Settings › Behavior** to open the panel
 | Cursor | Monthly limit | Cursor's server, with the login token of the Cursor app or CLI. Off until you switch it on |
 | Copilot CLI, OpenCode | Tokens | Their local databases, opened read-only |
 
-**Claude plan limits.** Claude Code only gives its limit percentages to its status line command. Turn on **Settings › AI usage › Show Claude percentage** and Ledge adds `claude-statusline.sh` there (it needs `jq`). Your existing status line keeps running, `settings.json` is backed up to `settings.json.before-ledge`, and turning the switch off puts the old one back.
+**Claude plan limits.** Claude Code only gives its limit percentages to its status line command, so while Claude is on in **Settings › AI providers**, Ledge adds `claude-statusline.sh` there (it uses `jq`). Your existing status line keeps running, `settings.json` is backed up to `settings.json.before-ledge`, and switching Claude off puts the old one back. When Claude Code reports that a limit was reached, Ledge reads that from its local logs and shows 100% until the limit resets.
 
 ## Privacy
 
@@ -121,6 +128,7 @@ Ledge runs entirely on your computer and has no account, analytics or telemetry.
 - **AI usage** is counted from local log files. Only token counts, dates and limit figures are read, never your prompts.
 - **Cursor** is the only tool that needs a login token, and it stays off until you turn it on. The token is read, sent only to `api2.cursor.sh` at most every 15 minutes, and never saved or logged. That address is unofficial and may stop working.
 - **Clipboard history** is recorded only while it's switched on. With **Keep after restart** on, it's saved unencrypted in `~/.config/ledge/data`, readable only by you. Copies that a password manager marks as secret are skipped; passwords that aren't marked are not.
+- **Weather** is off until you click **Show weather** on Home or turn it on in **Settings › Weather**. Ledge finds your place with the system location service when it is on (GNOME asks you first), and otherwise from your time zone's city, which never leaves your computer until weather is on. Then the city name is sent to [open-meteo.com](https://open-meteo.com) to find it, and its coordinates to get the forecast, at most every 30 minutes. You can type another city in Settings instead. The place and the last forecast are cached in `~/.cache/ledge`.
 - **Lyrics** are fetched from [lrclib.net](https://lrclib.net) with the song's title and artist, only when you open them.
 
 ## Development
@@ -160,8 +168,10 @@ ledge/
 │   ├── actions.ts         Quick actions
 │   ├── settings.ts        The Settings app (GTK 4, libadwaita)
 │   ├── system.ts          Start at login, keyboard shortcut, Claude status line
+│   ├── tray.ts            Tray icon with Open panel, Settings and Quit
+│   ├── weather.ts         Forecast from Open-Meteo, for Home
 │   ├── config.ts, colors.ts, icons.ts   Settings storage, colour themes, icons
-│   └── claude-statusline.sh   Optional: saves Claude's limit percentages
+│   └── claude-statusline.sh   Saves Claude's limit percentages
 ├── tests/                 Test suites; tests/run.sh runs them all
 ├── build/                 Compiled JavaScript from make build (not in git)
 ├── packaging/             .deb, .rpm and Arch packages, the app icon, desktop entry and AppStream data
@@ -188,6 +198,7 @@ Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIB
 ## Credits
 
 - Icons from [Hugeicons](https://hugeicons.com) (MIT, see [`LICENSE-hugeicons`](LICENSE-hugeicons)).
+- Weather icons from [Meteocons](https://github.com/basmilius/weather-icons) by Bas Milius (MIT, see [`LICENSE-meteocons`](LICENSE-meteocons)).
 - The AI tools' logos belong to their owners and only label their usage. The Antigravity, Cursor, Copilot and OpenCode logos come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT).
 - The README screenshots use the Ubuntu 26.04 wallpaper by Canonical, recoloured orange (CC BY-SA 3.0), and [Yaru](https://github.com/ubuntu/yaru) app icons (CC BY-SA 4.0). The usage figures, songs and clipboard in them are made up.
 

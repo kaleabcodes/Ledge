@@ -7,7 +7,7 @@ import type {Face} from './draw.js';
 import type Gio from 'gi://Gio';
 import {islandScale, loadConfig, loadState, saveState, watch} from './config.js';
 import type {Config, LiveItem, Note} from './config.js';
-import {LAYER, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
+import {LAYER, clipWhenOpaque, followCompositor, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
 
 const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
 const easeOut = t => 1 - (1 - t) ** 3;
@@ -79,7 +79,12 @@ export class EdgeTab {
             Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
             Gdk.EventMask.LEAVE_NOTIFY_MASK);
 
+        followCompositor(this.win);
         this.win.connect('draw', (_w, cr) => {
+            clipWhenOpaque(this.win, c => {
+                c.scale(this.k, this.k);
+                draw(c, this);
+            });
             cr.scale(this.k, this.k);
             draw(cr, this);
             cr.$dispose();

@@ -35,6 +35,7 @@ check('a file without a title shows its name', readMeta({'xesam:url': 'file:///m
     check('playing counts as active', m.active === p);
     check('cover made for the island', GLib.file_test(m.cover(p) ?? '', GLib.FileTest.EXISTS), m.cover(p));
     m.playPause();
+    check('pause shows at once, before the player answers', p.status === 'Paused', p.status);
     await wait(400);
     const paused = m.position(p);
     await wait(600);
@@ -43,7 +44,9 @@ check('a file without a title shows its name', readMeta({'xesam:url': 'file:///m
     await wait(400);
     check('play again, no message for the same song', p.status === 'Playing' && songs.length === 0);
     m.next();
+    check('next shows it is skipping at once', Boolean(p.skipping));
     await wait(500);
+    check('skipping ends when the new song arrives', !p.skipping);
     check('next song', p.meta.title === 'Second Song' && m.position(p) < 2e6, p.meta.title);
     check('a new song is announced once', songs.join() === 'Second Song', songs.join());
     m.seek(100e6);

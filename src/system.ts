@@ -74,6 +74,19 @@ export function refreshClaudeScript() {
         installScript();
 }
 
+export function syncClaudeScript(on) {
+    if (!hasClaude())
+        return;
+    if (!on) {
+        if (getClaudeLimits())
+            setClaudeLimits(false);
+    } else if (getClaudeLimits()) {
+        refreshClaudeScript();
+    } else {
+        setClaudeLimits(true);
+    }
+}
+
 export const hasClaude = () => GLib.file_test(claudeDir, GLib.FileTest.IS_DIR);
 export function getClaudeLimits() {
     try {

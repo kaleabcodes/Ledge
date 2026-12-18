@@ -6,13 +6,13 @@ pkgdesc='Your dev status on the edge of the screen'
 arch=('any')
 url='https://github.com/kaleabcodes/ledge'
 license=('MIT')
-depends=('gjs' 'curl' 'gtk3' 'gtk4' 'libadwaita' 'librsvg' 'gsettings-desktop-schemas' 'xorg-xwayland')
+depends=('gjs' 'curl' 'jq' 'gtk3' 'gtk4' 'libadwaita' 'librsvg' 'gsettings-desktop-schemas' 'xorg-xwayland')
 optdepends=('gtk-layer-shell: place the island on KDE, Hyprland, Sway and other Wayland desktops'
-            'jq: Claude plan limits'
             'wl-clipboard: clipboard history on Wayland'
             'libnotify: notifications'
             'psmisc: stop the program holding a port'
-            'wireplumber: mute action')
+            'wireplumber: mute action'
+            'libayatana-appindicator: tray icon with Quit')
 makedepends=('make')
 # The release tarball, which holds the compiled build/src: no Node needed.
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")

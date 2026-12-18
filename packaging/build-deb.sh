@@ -14,8 +14,8 @@ Package: ledge
 Version: $VERSION
 Architecture: all
 Maintainer: kaleabcodes <63899557+kaleabcodes@users.noreply.github.com>
-Depends: gjs, curl, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.6), gir1.2-rsvg-2.0, gsettings-desktop-schemas, xwayland
-Recommends: gir1.2-gtklayershell-0.1, jq, wl-clipboard, libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
+Depends: gjs, curl, jq, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.6), gir1.2-rsvg-2.0, gsettings-desktop-schemas, xwayland
+Recommends: gir1.2-gtklayershell-0.1, gir1.2-ayatanaappindicator3-0.1, wl-clipboard, libnotify-bin, psmisc, wireplumber, xdg-terminal-exec
 Conflicts: quick-access
 Replaces: quick-access
 Section: utils

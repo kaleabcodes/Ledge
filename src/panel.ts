@@ -4,11 +4,15 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=3.0';
 import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 import Cairo from 'cairo';
 import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
-import {CARDS, glance} from './cards.js';
-import {MAX_PINS, setWelcomed, welcomed} from './config.js';
+import {CARDS, glance, readSystem, startTimer, stopTimer, timer, timerLeft} from './cards.js';
+import {MAX_PINS, loadConfig, saveConfig, setWelcomed, welcomed} from './config.js';
+import {forecast, iconPath, lastForecast, placeName, whereFor} from './weather.js';
+import Rsvg from 'gi://Rsvg?version=2.0';
+import type {Forecast, WeatherConfig} from './weather.js';
 import {drawCover, drawFace, drawPanel, PANEL_SHOULDER} from './draw.js';
 import {getShortcut} from './system.js';
 import {coverTheme} from './colors.js';
@@ -16,7 +20,7 @@ import {clock} from './media.js';
 import {lineAt, lyricsFor} from './lyrics.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
-import {gdkEvent, moveTo, prepare} from './place.js';
+import {clipWhenOpaque, followCompositor, gdkEvent, moveTo, prepare} from './place.js';
 import type {Action} from './config.js';
 import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
@@ -71,6 +75,56 @@ function thinBar(fraction = 0) {
     return {widget: bar, set(v) { value = Math.max(0, Math.min(1, v)); bar.queue_draw(); }};
 }
 const vbox = (spacing = 0) => new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing});
+function ring(size: number) {
+    let frac = 0, text = '';
+    const area = new Gtk.DrawingArea({width_request: size, height_request: size, halign: Gtk.Align.CENTER});
+    area.connect('draw', (w, cr) => {
+        const c = w.get_style_context().get_color(w.get_state_flags()), r = size / 2 - 4, m = size / 2;
+        cr.setLineWidth(5);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setSourceRGBA(c.red, c.green, c.blue, 0.13);
+        cr.arc(m, m, r, 0, 2 * Math.PI);
+        cr.stroke();
+        if (frac > 0.005) {
+            const hot = frac >= 0.9;
+            cr.setSourceRGBA(hot ? 0.93 : c.red, hot ? 0.45 : c.green, hot ? 0.38 : c.blue, 0.9);
+            cr.arc(m, m, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, frac));
+            cr.stroke();
+        }
+        const layout = w.create_pango_layout(text);
+        layout.set_font_description(Pango.FontDescription.from_string(`Sans Bold ${size >= 60 ? 11 : 10}`));
+        const [, logical] = layout.get_pixel_extents() as [unknown, Pango.Rectangle];
+        cr.setSourceRGBA(c.red, c.green, c.blue, 0.95);
+        cr.moveTo(m - logical.width / 2, m - logical.height / 2);
+        PangoCairo.show_layout(cr, layout);
+        cr.$dispose();
+        return false;
+    });
+    return {widget: area, set(f: number, t: string) {
+        if (f !== frac || t !== text) {
+            frac = f;
+            text = t;
+            area.queue_draw();
+        }
+    }};
+}
+const skies = new Map<string, Rsvg.Handle | null>();
+function weatherIcon(icon: string, size: number) {
+    const area = new Gtk.DrawingArea({width_request: size, height_request: size, halign: Gtk.Align.CENTER, valign: Gtk.Align.CENTER});
+    area.connect('draw', (_w, cr) => {
+        if (!skies.has(icon)) {
+            try {
+                skies.set(icon, Rsvg.Handle.new_from_file(iconPath(icon)));
+            } catch {
+                skies.set(icon, null);
+            }
+        }
+        skies.get(icon)?.render_document(cr, new Rsvg.Rectangle({x: -size * 0.12, y: -size * 0.12, width: size * 1.24, height: size * 1.24}));
+        cr.$dispose();
+        return false;
+    });
+    return area;
+}
 let lastView = GLib.getenv('LEDGE_SHOT_VIEW');
 const glanced = new Map<string, {text: string, at: number}>();
 const HOME = {id: 'home', name: 'Home', icon: 'house'}, MUSIC = {id: 'media', name: 'Music', icon: 'music'};
@@ -87,6 +141,8 @@ export class Panel {
     declare aiTiles: () => any[];
     declare _homeGen: number;
     declare usageState: () => string;
+    declare weather: () => WeatherConfig | null;
+    declare sky: {whereFor: typeof whereFor, forecast: typeof forecast};
     declare openProjects?: () => void;
     declare pinned: () => string[];
     declare togglePin: (id: string) => void;
@@ -137,13 +193,14 @@ export class Panel {
     declare _lyricsKey: string | null;
     declare _lyricsShown: any;
 
-    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, aiTiles = () => [], usageState = () => 'ready', openProjects, pinned, togglePin, items, media = null, only = null, lyrics = false, history, clipboardOn, run, onSettings, onClosed}: {
+    constructor({area, side, centerX, centerY, scale, light, actions, aiRows, aiTiles = () => [], usageState = () => 'ready', weather = () => null, openProjects, pinned, togglePin, items, media = null, only = null, lyrics = false, history, clipboardOn, run, onSettings, onClosed}: {
         area: Gdk.Rectangle, side: string, centerX: number, centerY: number, scale: number, light: boolean,
-        actions: Action[], aiRows: () => any[], aiTiles?: () => any[], usageState?: () => string, openProjects?: () => void,
+        actions: Action[], aiRows: () => any[], aiTiles?: () => any[], usageState?: () => string, weather?: () => WeatherConfig | null, openProjects?: () => void,
         pinned: () => string[], togglePin: (id: string) => void, items?: any[] | null, media?: Media | null,
         only?: string | null, lyrics?: boolean, history: ClipboardHistory, clipboardOn: boolean,
         run?: (action: Action, startTab?: string | null) => void, onSettings: (section?: string) => void, onClosed: () => void}) {
-        Object.assign(this, {side, scale, light, actions, aiRows, aiTiles, usageState, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
+        Object.assign(this, {side, scale, light, actions, aiRows, aiTiles, usageState, weather, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
+        this.sky = {whereFor, forecast};
         this.info = actions.filter(isCard);
         this._homeGen = 0;
         this.tabs = only ? [{...MUSIC}]
@@ -171,11 +228,16 @@ export class Panel {
         win.set_keep_above(true);
         win.stick();
         win.set_size_request(full, height);
-        win.connect('draw', (_w, cr) => {
+        const paint = cr => {
             const w = this.box.width;
             const shape = onTop ? {centre: full / 2, depth: this.depth, length: w}
                 : {centre: this.top + this.depth / 2, depth: w, length: this.depth};
             drawPanel(cr, {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale, light});
+        };
+        followCompositor(win);
+        win.connect('draw', (_w, cr) => {
+            clipWhenOpaque(win, paint);
+            paint(cr);
             return false;
         });
 
@@ -598,8 +660,7 @@ export class Panel {
         const features = this.info.filter(a => !['ai', 'media'].includes(a.type)).slice(0, 4);
         const box = addClass(vbox(8), 'home');
         this.area.add(box);
-        if (!welcomed())
-            box.add(this._welcome());
+        box.add(welcomed() ? this._topRow(gen) : this._welcome());
         const shots = this.clipboardOn ? this.history.items.filter(i => imageOf(i)).slice(0, song ? 4 : 6) : [];
         const cards = [song && this._nowPlaying(song), aiOn && this._aiCard(Boolean(song)), shots.length && this._shotsCard(shots, !song),
             !song && !shots.length && features.length && this._glanceCard(features.slice(0, aiOn ? 3 : 4), gen)]
@@ -611,6 +672,196 @@ export class Panel {
         }
         if (!box.get_children().length)
             this._say('Switch on features in Settings.');
+    }
+
+    _topRow(gen) {
+        const ticks: (() => void)[] = [];
+        const cards: Gtk.Widget[] = [this._weatherCard(gen), this._systemCard(ticks), this._timerCard(ticks)].filter(c => c !== null);
+        const row = addClass(new Gtk.Box({spacing: 8, homogeneous: true}), 'home-top');
+        cards.forEach(c => row.add(c));
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+            if (gen !== this._homeGen || !this.win)
+                return GLib.SOURCE_REMOVE;
+            ticks.forEach(f => f());
+            return GLib.SOURCE_CONTINUE;
+        });
+        return row;
+    }
+
+    _weatherCard(gen) {
+        const w = this.weather();
+        if (!w || !w.on && !w.hint)
+            return null;
+        const card = addClass(vbox(6), 'home-card', 'weather');
+        if (!w.on) {
+            addClass(card, 'weather-hint');
+            const top = new Gtk.Box({spacing: 8});
+            top.add(weatherIcon('partly-cloudy-day', 42));
+            const words = vbox(0);
+            words.valign = Gtk.Align.CENTER;
+            words.add(addClass(label('Weather'), 'home-name'));
+            words.add(addClass(label(placeName(w), 'quiet', {max_width_chars: 16}), 'small'));
+            top.pack_start(words, true, true, 0);
+            const hide = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Hide', valign: Gtk.Align.START}), 'tool-icon');
+            hide.add(iconWidget('x', 14, 24));
+            hide.connect('clicked', () => this._saveWeather({hint: false}));
+            top.add(hide);
+            card.add(top);
+            card.add(addClass(label(w.auto ? 'Uses your system location or time zone. Change it in Settings' : 'For the city set in Settings', 'quiet',
+                {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 18, width_chars: 18, lines: 2}), 'small'));
+            const show = addClass(new Gtk.Button({label: 'Show weather', valign: Gtk.Align.END, vexpand: true,
+                tooltip_text: 'Gets the forecast from open-meteo.com'}), 'chip-button');
+            show.connect('clicked', () => this._saveWeather({on: true}));
+            card.add(show);
+            this.focusTargets.set('weather-show', show);
+            return card;
+        }
+        const fill = (f: Forecast | null, place: string, error: string | null = null) => {
+            card.get_children().forEach(c => c.destroy());
+            const top = new Gtk.Box({spacing: 6});
+            top.add(weatherIcon(f?.icon ?? 'cloudy', 44));
+            const now = vbox(0);
+            now.valign = Gtk.Align.CENTER;
+            now.add(addClass(label(f ? `${f.temp}°` : '–'), 'weather-now'));
+            now.add(addClass(label(place.split(',')[0], 'quiet', {max_width_chars: 13}), 'small'));
+            top.pack_start(now, true, true, 0);
+            if (f) {
+                const range = vbox(0);
+                range.valign = Gtk.Align.CENTER;
+                range.add(addClass(label(`↑ ${f.high}°`, 'quiet'), 'small'));
+                range.add(addClass(label(`↓ ${f.low}°`, 'quiet'), 'small'));
+                top.add(range);
+            }
+            card.add(top);
+            card.tooltip_text = error ? `Weather: ${error}` : f ? `${place}\n${f.text}, ${f.temp}°` : place;
+            const days = new Gtk.Box({spacing: 2, homogeneous: true, vexpand: true, valign: Gtk.Align.END});
+            if (f) {
+                for (const d of f.days.slice(1, 4)) {
+                    const col = addClass(vbox(0), 'weather-day');
+                    col.tooltip_text = `${d.day}: ${d.text}, ${d.high}° / ${d.low}°`;
+                    col.add(addClass(label(d.day, 'quiet', {xalign: 0.5}), 'small'));
+                    col.add(weatherIcon(d.icon, 26));
+                    col.add(addClass(label(`${d.high}°`, null, {xalign: 0.5}), 'weather-high'));
+                    days.add(col);
+                }
+            } else {
+                days.add(addClass(label(error ? 'Weather unavailable' : 'Getting the weather…', 'quiet', {xalign: 0.5}), 'small'));
+            }
+            card.add(days);
+            card.show_all();
+        };
+        const known = w.auto ? null : w;
+        const last = known ? lastForecast(known) : null;
+        fill(last, placeName(w));
+        this.sky.whereFor(w).then(where => {
+            if (!where)
+                throw new Error('Could not find your location. Choose a city in Settings');
+            return this.sky.forecast(where).then(f => {
+                if (gen === this._homeGen && this.win && f !== last)
+                    fill(f, where.place);
+            });
+        }).catch(e => {
+            if (gen === this._homeGen && this.win && !last)
+                fill(null, placeName(w), e.message);
+        });
+        return card;
+    }
+
+    _saveWeather(change: Partial<WeatherConfig>) {
+        const c = loadConfig();
+        saveConfig({...c, weather: {...c.weather, ...change}});
+        const w = this.weather();
+        if (w)
+            this.weather = () => ({...w, ...change});
+        this._show(this.view);
+    }
+
+    _systemCard(ticks: (() => void)[]) {
+        const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: 'Open System'}), 'home-card', 'system-card');
+        const box = vbox(6);
+        const rings = new Gtk.Box({spacing: 8, homogeneous: true});
+        const cpu = ring(54), mem = ring(54);
+        for (const [r, name] of [[cpu, 'CPU'], [mem, 'Memory']] as const) {
+            const col = vbox(2);
+            col.add(r.widget);
+            col.add(addClass(label(name, 'quiet', {xalign: 0.5}), 'small'));
+            rings.add(col);
+        }
+        box.add(rings);
+        const foot = addClass(label('', 'quiet', {xalign: 0.5, max_width_chars: 24}), 'small');
+        box.add(foot);
+        b.add(box);
+        let n = 0;
+        const update = () => {
+            try {
+                const s = readSystem();
+                cpu.set(s.cpu, `${Math.round(s.cpu * 100)}%`);
+                mem.set(s.memory, `${Math.round(s.memory * 100)}%`);
+                foot.label = s.battery !== null ? `Battery ${Math.round(s.battery * 100)}% · ${s.charging}`
+                    : `Disk ${Math.round(s.disk * 100)}% · ${Math.round(s.free)} GB free`;
+                b.tooltip_text = `Processor ${Math.round(s.cpu * 100)}%\nMemory ${s.used.toFixed(1)} of ${s.total.toFixed(1)} GiB\nOpen System`;
+            } catch {
+                foot.label = 'Not available';
+            }
+        };
+        update();
+        ticks.push(() => {
+            if (++n % 2 === 0)
+                update();
+        });
+        b.connect('clicked', () => {
+            const tab = this.tabs.find(t => t.id === 'system');
+            if (tab) {
+                this._show(tab);
+            } else {
+                this.close();
+                this.run?.({name: 'System', type: 'system', value: '', icon: 'cpu', enabled: true});
+            }
+        });
+        this.focusTargets.set('system', b);
+        return b;
+    }
+
+    _timerCard(ticks: (() => void)[]) {
+        const card = addClass(vbox(6), 'home-card', 'timer-card');
+        let running: boolean | null = null, dial: ReturnType<typeof ring> | null = null;
+        const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const fill = () => {
+            running = Boolean(timer.id);
+            card.get_children().forEach(c => c.destroy());
+            dial = ring(64);
+            dial.widget.halign = Gtk.Align.CENTER;
+            card.add(dial.widget);
+            if (running) {
+                const left = timerLeft();
+                dial.set(1 - left / timer.total, mmss(left));
+                const stop = addClass(new Gtk.Button({label: 'Stop', valign: Gtk.Align.END, vexpand: true}), 'chip-button');
+                stop.connect('clicked', () => { stopTimer(); fill(); });
+                card.add(stop);
+                this.focusTargets.set('timer-stop', stop);
+            } else {
+                dial.set(0, 'Focus');
+                const starts = new Gtk.Box({spacing: 4, homogeneous: true, valign: Gtk.Align.END, vexpand: true});
+                for (const m of [25, 45, 90]) {
+                    const go = addClass(new Gtk.Button({label: `${m}`, tooltip_text: `Focus for ${m} minutes`}), 'chip-button');
+                    go.connect('clicked', () => { startTimer(m); fill(); });
+                    starts.add(go);
+                    this.focusTargets.set(`timer-${m}`, go);
+                }
+                card.add(starts);
+            }
+            card.show_all();
+        };
+        fill();
+        ticks.push(() => {
+            if (Boolean(timer.id) !== running)
+                fill();
+            else if (running && dial) {
+                const left = timerLeft();
+                dial.set(1 - left / timer.total, mmss(left));
+            }
+        });
+        return card;
     }
 
     _welcome() {
@@ -845,7 +1096,7 @@ export class Panel {
         });
         head.add(eq);
         side.add(head);
-        side.add(label(p.meta.artist || p.identity, 'quiet', {max_width_chars: 14}));
+        side.add(label(p.skipping ? 'Skipping…' : p.meta.artist || p.identity, 'quiet', {max_width_chars: 14}));
         const controls = new Gtk.Box({spacing: 4, margin_top: 6});
         const control = (key, icon, tip, run, can, main = false) => {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: tip, sensitive: can, valign: Gtk.Align.CENTER}),
@@ -947,7 +1198,9 @@ export class Panel {
         const words = vbox(2);
         words.valign = Gtk.Align.CENTER;
         words.add(addClass(label(p.meta.title, null, {max_width_chars: 22}), 'title'));
-        if (p.meta.artist)
+        if (p.skipping)
+            words.add(label('Skipping…', 'quiet', {max_width_chars: 26}));
+        else if (p.meta.artist)
             words.add(label(p.meta.artist, 'quiet', {max_width_chars: 26}));
         const players = m.list;
         if (players.length > 1) {
@@ -978,20 +1231,6 @@ export class Panel {
             words.add(addClass(label(p.identity, 'quiet'), 'small'));
         }
         head.pack_start(words, true, true, 0);
-        const pinned = this.pinned().includes('media'), full = !pinned && this.pinned().length >= MAX_PINS;
-        const pin = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, valign: Gtk.Align.START, sensitive: !full,
-            tooltip_text: pinned ? 'Unpin from the island' : full ? `The island shows up to ${MAX_PINS}. Unpin one first` : 'Pin to the island'}),
-        'tool-icon', 'pin');
-        if (pinned)
-            addClass(pin, 'on');
-        pin.add(iconWidget('pin', 16));
-        pin.connect('clicked', () => {
-            this.togglePin('media');
-            this._show(this.view);
-            this.focusTargets.get('pin')?.grab_focus();
-        });
-        this.focusTargets.set('pin', pin);
-        head.add(pin);
         this.area.add(head);
 
         const length = p.meta.length / 1e6, at = label('', 'time', {width_chars: 5, xalign: 1}), total = label(clock(p.meta.length), 'time', {width_chars: 5, xalign: 0});
@@ -1021,7 +1260,8 @@ export class Panel {
         row.add(at);
         row.pack_start(bar, true, true, 0);
         row.add(total);
-        this.area.add(row);
+        if (length > 0)
+            this.area.add(row);
         show();
 
         const buttons = addClass(new Gtk.Box({spacing: 10, halign: Gtk.Align.CENTER}), 'controls');

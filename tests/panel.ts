@@ -4,7 +4,7 @@ import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
 import GLib from 'gi://GLib';
 import Cairo from 'cairo';
 import {Panel} from '../src/panel.js';
-import {CARDS} from '../src/cards.js';
+import {CARDS, stopTimer, timer} from '../src/cards.js';
 import {ClipboardHistory} from '../src/clipboard.js';
 import {loadConfig, setWelcomed, welcomed} from '../src/config.js';
 
@@ -59,7 +59,14 @@ const panelOptions = {area: screen, side: 'right' as const, scale: 1, centerX: 1
 let p = new Panel(panelOptions);
 const show = id => p._show(p.tabs.find(t => t.id === id));
 const featureKeys = (panel: Panel) => [...panel.focusTargets.keys()].filter(key => key.startsWith('glance:')).join();
-const homeCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_context().has_class('home-card'));
+const inTopRow = (w: Gtk.Widget) => {
+    for (let x = w.get_parent(); x; x = x.get_parent())
+        if (x.get_style_context().has_class('home-top'))
+            return true;
+    return false;
+};
+const homeCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_context().has_class('home-card') && !inTopRow(w));
+const topCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_context().has_class('home-card') && inTopRow(w));
 const hasThinBar = (root: Gtk.Widget) => widgets(root).some(w => w instanceof Gtk.DrawingArea && w.height_request === 4);
 check(p.tabs[0].id === 'home' && p.view === p.tabs[0], 'Home is the first tab and opens by default');
 check(p.box.width === 600, 'the main panel is 600 px wide');
@@ -85,6 +92,27 @@ for (const [name, section] of [['Pick features', 'features'], ['AI tools', 'ai']
 press(p.focusTargets.get('welcome-done'));
 check(welcomed() && p.view.id === 'home' && !welcomeCard() && !p.focusTargets.has('welcome-done') && !p.closing,
     'dismissing the welcome persists and rebuilds Home');
+check(topCards(p).length === 2 && p.focusTargets.has('system') && p.focusTargets.has('timer-25') && !labels().includes('Weather'),
+    'after the welcome, Home shows System and Focus timer, and no weather until it is set up');
+press(p.focusTargets.get('timer-25'));
+check(timer.id && timer.total === 1500 && p.focusTargets.get('timer-stop')?.get_mapped() !== undefined && labels().includes('Stop'),
+    'a Home timer button starts the timer and offers Stop');
+press(p.focusTargets.get('timer-stop'));
+check(!timer.id && p.focusTargets.has('timer-25'), 'Stop ends the timer');
+stopTimer();
+p.weather = () => ({on: false, auto: true, place: '', lat: null, lon: null, unit: 'c', hint: true});
+p.refresh();
+p.sky = {whereFor: async w => ({...w, place: 'Testville', lat: 1, lon: 2}),
+    forecast: async () => ({temp: 21, icon: 'rain', text: 'Rain', place: 'Testville', high: 24, low: 15, at: Date.now(),
+        days: ['Today', 'Fri', 'Sat', 'Sun'].map(day => ({day, icon: 'clear-day', text: 'Clear', high: 25, low: 14}))})};
+check(topCards(p).length === 3 && labels().includes('Weather') && p.focusTargets.has('weather-show'), 'the weather offer sits beside System and the timer');
+press(p.focusTargets.get('weather-show'));
+check(loadConfig().weather.on && p.weather()?.on, 'Show weather turns weather on in the settings');
+await wait();
+check(labels().includes('21°') && labels().includes('Testville') && labels().includes('Sun') && !labels().includes('Today'),
+    'the weather card shows now and the next three days');
+p.weather = () => null;
+p.refresh();
 setWelcomed(false);
 p.refresh();
 check(welcomeCard() && p.focusTargets.has('welcome-done'), 'resetting the welcome marker brings the welcome back');

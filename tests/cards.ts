@@ -1,8 +1,9 @@
 import GLib from 'gi://GLib';
 import System from 'system';
-import {CARDS, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, startTimer, stopTimer, timerLive} from '../src/cards.js';
+import {CARDS, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, startTimer, stopTimer, timerLive} from '../src/cards.js';
 import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
-import {loadConfig} from '../src/config.js';
+import {loadConfig, saveConfig} from '../src/config.js';
+import {describe as sky, forecastUrl, iconPath, readForecast, zoneCity} from '../src/weather.js';
 let failed = 0;
 function check(name, ok) {
     print(ok ? 'ok  ' : 'FAIL', name);
@@ -34,6 +35,11 @@ GLib.file_set_contents(file, JSON.stringify({saved: 900, five_hour: {used_percen
 const l = planLimits({codex: {limits: {10080: {used: 67, resets: 5000, time: 800000}}}}, 1000, file);
 check('plan limits', l.claude[0].used === 0 && l.claude[1].used === 61 && l.codex[0].used === 67);
 check('no limits saved yet', planLimits(null, 1000, '/nonexistent').claude.length === 0);
+const hit = {};
+check('limit reached is read from the log', readReached('x:{"timestamp":"1970-01-01T00:15:00Z","quotaLimits":{"status":"rejected","rateLimitType":"seven_day","resetsAt":5000}}\n{"quotaLimits":{"status":"allowed"}}', hit) && hit['seven_day']?.resets === 5000);
+check('a reached limit shows 100% until it resets', planLimits(null, 1000, file, hit).claude[1].used === 100 && planLimits(null, 6000, file, hit).claude[1].used === 0);
+GLib.file_set_contents(file, JSON.stringify({saved: 900, seven_day: {used_percentage: 3, resets_at: 9000}}));
+check('a new window replaces a reached limit', planLimits(null, 1000, file, hit).claude[0].used === 3);
 GLib.unlink(file);
 GLib.rmdir(fixtureDir);
 
@@ -157,4 +163,27 @@ await checkGlance('servers', {sections: []}, 'None added');
 await checkGlance('note', {text: '  First line\nSecond line  '}, 'First line');
 await checkGlance('note', {text: ' \n '}, 'Empty');
 await checkGlance('system', {sections: [{rows: [{value: '20%'}, {value: '40%'}, {value: '80%'}]}]}, 'CPU 20% · RAM 40%');
+const sample = {current: {temperature_2m: 25.6, weather_code: 0, is_day: 0},
+    daily: {time: ['2026-12-17', '2026-12-18', '2026-12-19'], weather_code: [3, 61, 95],
+        temperature_2m_max: [30.2, 28.7, 27], temperature_2m_min: [18, 17.4, 16]}};
+const f = readForecast(sample, 'Testville, Nowhere', 1);
+check('weather: now, at night', f.temp === 26 && f.icon === 'clear-night' && f.text === 'Clear' && f.high === 30 && f.low === 18);
+check('weather: today and the days after', f.days.length === 3 && f.days[0].day === 'Today' && f.days[1].icon === 'rain' &&
+    f.days[1].high === 29 && f.days[1].low === 17 && f.days[2].icon === 'thunderstorms' && f.days[1].day === 'Fri');
+check('weather: every icon has a file', ['clear-day', 'clear-night', 'partly-cloudy-day', 'partly-cloudy-night', 'overcast', 'fog', 'drizzle', 'rain', 'snow', 'thunderstorms', 'cloudy']
+    .every(i => GLib.file_test(iconPath(i), GLib.FileTest.EXISTS)) && sky(2, false).icon === 'partly-cloudy-night');
+check('weather: unknown code falls back to cloudy', sky(1234).icon === 'cloudy');
+check('weather: the time zone names a city', zoneCity('Africa/Addis_Ababa') === 'Addis Ababa' &&
+    zoneCity('America/Argentina/Buenos_Aires') === 'Buenos Aires' && zoneCity('UTC') === null && zoneCity('Etc/GMT+3') === null);
+let broke = false;
+try { readForecast({}, ''); } catch { broke = true; }
+check('weather: a bad answer is an error', broke);
+check('weather: Fahrenheit asks for it', forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'f', hint: true}).includes('temperature_unit=fahrenheit') &&
+    !forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'c', hint: true}).includes('fahrenheit'));
+check('weather: off by default', loadConfig().weather.on === false && loadConfig().weather.lat === null && loadConfig().weather.hint);
+saveConfig({...loadConfig(), weather: {on: true, place: 'Testville', lat: '9.1', lon: 38.7, unit: 'f', hint: false}});
+const saved = loadConfig().weather;
+check('weather: config is cleaned', saved.on && saved.lat === 9.1 && saved.unit === 'f' && !saved.hint);
+saveConfig({...loadConfig(), weather: {on: true, place: '', lat: 1, lon: 2}});
+check('weather: no city means no place', loadConfig().weather.lat === null);
 System.exit(failed ? 1 : 0);

@@ -19,6 +19,7 @@ build:
 	npx tsc -p tests
 	sed -i "s/@VERSION@/$(VERSION)/" build/src/config.js
 	cp src/claude-statusline.sh build/src/
+	cp -r src/weather build/src/
 	chmod +x build/src/main.js build/src/claude-statusline.sh
 
 # Type-check without building.
@@ -30,10 +31,12 @@ install:
 	@test -f build/src/main.js || { echo 'build/src is missing: run "npm ci && make build" first.' >&2; exit 1; }
 	install -Dm644 -t $(SHARE)/ledge build/src/*.js
 	install -Dm755 -t $(SHARE)/ledge build/src/claude-statusline.sh
+	install -Dm644 -t $(SHARE)/ledge/weather build/src/weather/*.svg
 	install -Dm644 -t $(SHARE)/icons/hicolor/scalable/apps packaging/$(ID).svg
 	install -Dm644 -t $(SHARE)/metainfo packaging/$(ID).metainfo.xml
 	install -Dm644 LICENSE $(SHARE)/licenses/ledge/LICENSE
 	install -Dm644 LICENSE-hugeicons $(SHARE)/licenses/ledge/LICENSE-hugeicons
+	install -Dm644 LICENSE-meteocons $(SHARE)/licenses/ledge/LICENSE-meteocons
 	install -d $(DESTDIR)$(PREFIX)/bin $(SHARE)/applications
 	printf '#!/bin/sh\nexec gjs -m %s/share/ledge/main.js "$$@"\n' '$(PREFIX)' > $(DESTDIR)$(PREFIX)/bin/ledge
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/ledge

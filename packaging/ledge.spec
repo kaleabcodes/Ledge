@@ -18,11 +18,12 @@ Requires:       (librsvg2 or typelib-1_0-Rsvg-2_0)
 Requires:       gsettings-desktop-schemas
 Requires:       (xorg-x11-server-Xwayland or xwayland)
 Recommends:     (gtk-layer-shell or typelib-1_0-GtkLayerShell-0_1)
-Recommends:     jq
+Requires:       jq
 Recommends:     wl-clipboard
 Recommends:     (libnotify or libnotify-tools)
 Recommends:     psmisc
 Recommends:     wireplumber
+Recommends:     (libayatana-appindicator-gtk3 or typelib-1_0-AyatanaAppIndicator3-0_1)
 
 %description
 A small island on the left, right or top edge of the screen that shows AI limits,
@@ -39,7 +40,7 @@ make install PREFIX=%{_prefix} DESTDIR=%{buildroot}
 rm -rf %{buildroot}%{_datadir}/licenses/ledge # %%license puts them there
 
 %files
-%license LICENSE LICENSE-hugeicons
+%license LICENSE LICENSE-hugeicons LICENSE-meteocons
 %{_bindir}/ledge
 %{_datadir}/ledge/
 %{_datadir}/applications/dev.kaleabcodes.Ledge.desktop
