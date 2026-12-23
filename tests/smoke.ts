@@ -6,7 +6,7 @@ Gdk.set_allowed_backends('x11');
 const {default: Gtk} = await import('gi://Gtk?version=3.0');
 const {EdgeTab} = await import('../src/tab.js');
 const {W, H, CY, DRAG_X, draw, drawFace, hubSpot, windowSize} = await import('../src/draw.js');
-const {clipWhenOpaque} = await import('../src/place.js');
+const {shapeToPaint} = await import('../src/place.js');
 const {islandScale, loadConfig, saveConfig, loadState, saveState} = await import('../src/config.js');
 if (!GLib.getenv('LEDGE_CONFIG_DIR'))
     throw new Error('Set LEDGE_CONFIG_DIR so your real settings stay untouched');
@@ -21,15 +21,29 @@ const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'o
     const win = new Gtk.Window({type: Gtk.WindowType.POPUP, app_paintable: true});
     win.set_size_request(100, 100);
     win.show_all();
-    const shapes: (number | null)[] = [], real = win.get_screen();
-    (win as any).shape_combine_region = r => shapes.push(r === null ? null : r.numRectangles());
-    const dot = cr => { cr.arc(50, 50, 30, 0, 7); cr.fill(); };
-    (win as any).get_screen = () => ({is_composited: () => false});
-    clipWhenOpaque(win, dot);
-    clipWhenOpaque(win, dot);
-    (win as any).get_screen = () => ({is_composited: () => true});
-    clipWhenOpaque(win, dot);
-    check('without a compositor the window is cut to what it paints, once', shapes.length === 2 && (shapes[0] ?? 0) > 1 && shapes[1] === null, JSON.stringify(shapes));
+    const shapes: (number[] | null)[] = [], real = win.get_screen();
+    const covers = (r, x, y) => Array.from({length: r.numRectangles()}, (_, i) => r.getRectangle(i))
+        .some(b => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height);
+    (win as any).shape_combine_region = r => shapes.push(r === null ? null : [covers(r, 50, 50), covers(r, 95, 50), covers(r, 5, 5)].map(Number));
+    const paint = cr => {
+        cr.arc(50, 50, 30, 0, 7);
+        cr.fill();
+        cr.setSourceRGBA(0, 0, 0, 0.05);
+        cr.rectangle(90, 40, 10, 20);
+        cr.fill();
+    };
+    const corner = () => { const r = new Cairo.Region(); r.unionRectangle({x: 0, y: 0, width: 10, height: 10}); return r; };
+    const visual = win.get_visual();
+    (win as any).get_screen = () => ({is_composited: () => false, get_rgba_visual: () => visual});
+    shapeToPaint(win, paint, corner);
+    shapeToPaint(win, paint, corner);
+    check('without a compositor the window is cut to what it paints solidly, once', shapes.length === 1 && shapes[0]?.join() === '1,0,0', JSON.stringify(shapes));
+    (win as any).get_screen = () => ({is_composited: () => true, get_rgba_visual: () => visual});
+    shapeToPaint(win, paint, corner);
+    check('with a compositor the cut keeps faint shadows and the input area', shapes.length === 2 && shapes[1]?.join() === '1,1,1', JSON.stringify(shapes));
+    (win as any).get_screen = () => ({is_composited: () => true, get_rgba_visual: () => null});
+    shapeToPaint(win, paint, corner);
+    check('a window that cannot be transparent is cut like one without a compositor', shapes.length === 3 && shapes[2]?.join() === '1,0,0', JSON.stringify(shapes));
     (win as any).get_screen = () => real;
     win.destroy();
 }

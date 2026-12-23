@@ -20,7 +20,7 @@ import {clock} from './media.js';
 import {lineAt, lyricsFor} from './lyrics.js';
 import {paintIcon} from './icons.js';
 import {notify, openUri} from './actions.js';
-import {clipWhenOpaque, followCompositor, gdkEvent, moveTo, prepare} from './place.js';
+import {shapeToPaint, followCompositor, gdkEvent, moveTo, prepare} from './place.js';
 import type {Action} from './config.js';
 import type {ClipboardHistory, ClipItem} from './clipboard.js';
 import type {Media} from './media.js';
@@ -251,7 +251,8 @@ export class Panel {
         const paint = cr => drawPanel(cr, {...shapeNow(), light});
         followCompositor(win);
         win.connect('draw', (_w, cr) => {
-            clipWhenOpaque(win, paint);
+            const s = shapeNow();
+            shapeToPaint(win, paint, () => null, `${s.t} ${s.centre} ${s.depth} ${s.length} ${s.from}`);
             paint(cr);
             if (this.t < 1)
                 clipPanel(cr, shapeNow());

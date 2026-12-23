@@ -7,7 +7,7 @@ import type {Face} from './draw.js';
 import type Gio from 'gi://Gio';
 import {islandScale, loadConfig, loadState, saveState, watch} from './config.js';
 import type {Config, LiveItem, Note} from './config.js';
-import {LAYER, clipWhenOpaque, followCompositor, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
+import {LAYER, shapeToPaint, followCompositor, gdkEvent, moveTo, prepare, rootCoords} from './place.js';
 
 const DRAG_THRESHOLD = 6, MESSAGE_MS = 3500, SNAP_MS = 260, HIDE_DELAY = 1500;
 const easeOut = t => 1 - (1 - t) ** 3;
@@ -81,10 +81,10 @@ export class EdgeTab {
 
         followCompositor(this.win);
         this.win.connect('draw', (_w, cr) => {
-            clipWhenOpaque(this.win, c => {
+            shapeToPaint(this.win, c => {
                 c.scale(this.k, this.k);
                 draw(c, this);
-            });
+            }, () => this._inputRegion());
             cr.scale(this.k, this.k);
             draw(cr, this);
             cr.$dispose();
@@ -445,12 +445,17 @@ export class EdgeTab {
         });
     }
 
-    _updateInput() {
+    _inputRegion() {
         const region = new Cairo.Region(), r = inputRect(this), k = v => Math.round(v * this.k);
         region.unionRectangle(this.dragging
             ? {x: 0, y: 0, width: this._winSize()[0], height: this._winSize()[1]}
             : {x: k(r.x), y: k(r.y), width: k(r.width), height: k(r.height)});
-        this.win.input_shape_combine_region(region);
+        return region;
+    }
+
+    _updateInput() {
+        this.win.input_shape_combine_region(this._inputRegion());
+        this.win.queue_draw();
     }
 
     _area() {

@@ -41,23 +41,52 @@ export function moveTo(win: Gtk.Window, x: number, y: number) {
 }
 
 const shapes = new WeakMap<Gtk.Window, string>();
-export function clipWhenOpaque(win: Gtk.Window, paint: (cr: Cairo.Context) => void) {
-    if (win.get_screen().is_composited()) {
-        if (shapes.has(win)) {
-            shapes.delete(win);
-            win.shape_combine_region(null);
-        }
-        return;
+const asked = new WeakMap<Gtk.Window, string>();
+const ROUGH = 4;
+function paintedRegion(w: number, h: number, paint: (cr: Cairo.Context) => void, faint: boolean) {
+    const k = faint ? ROUGH : 1, sw = Math.ceil(w / k), sh = Math.ceil(h / k);
+    let surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, sw, sh);
+    const cr = new Cairo.Context(surface);
+    cr.scale(1 / k, 1 / k);
+    paint(cr);
+    cr.$dispose();
+    for (let i = 0; faint && i < 8; i++) {
+        const next = new Cairo.ImageSurface(Cairo.Format.ARGB32, sw, sh), c = new Cairo.Context(next);
+        c.setSourceSurface(surface, 0, 0);
+        c.paint();
+        c.setOperator(Cairo.Operator.ADD);
+        c.paint();
+        c.$dispose();
+        surface = next;
     }
+    const small = Gdk.cairo_region_create_from_surface(surface);
+    if (k === 1)
+        return small;
+    const region = new Cairo.Region();
+    for (let i = 0; i < small.numRectangles(); i++) {
+        const r = small.getRectangle(i);
+        region.unionRectangle({x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k});
+    }
+    return region;
+}
+
+export function shapeToPaint(win: Gtk.Window, paint: (cr: Cairo.Context) => void, input: () => Cairo.Region | null = () => null, state = '') {
+    if (LAYER)
+        return;
     const w = win.get_allocated_width(), h = win.get_allocated_height();
     if (w < 1 || h < 1)
         return;
-    const surface = new Cairo.ImageSurface(Cairo.Format.ARGB32, w, h);
-    const cr = new Cairo.Context(surface);
-    paint(cr);
-    cr.$dispose();
-    const region = Gdk.cairo_region_create_from_surface(surface);
-    const key = Array.from({length: region.numRectangles()}, (_, i) => {
+    const screen = win.get_screen(), visual = win.get_visual();
+    const clear = screen.is_composited() && visual !== null && visual === screen.get_rgba_visual();
+    const ask = state && `${clear} ${w} ${h} ${state}`;
+    if (ask && asked.get(win) === ask)
+        return;
+    if (ask)
+        asked.set(win, ask);
+    const region = paintedRegion(w, h, paint, clear), extra = clear ? input() : null;
+    if (extra)
+        region.union(extra);
+    const key = `${clear} ` + Array.from({length: region.numRectangles()}, (_, i) => {
         const r = region.getRectangle(i);
         return `${r.x},${r.y},${r.width},${r.height}`;
     }).join(' ');
