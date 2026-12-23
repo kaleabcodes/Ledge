@@ -142,7 +142,7 @@ async function checkGlance(type, data, expected) {
 }
 const section = (title, n) => ({title, rows: Array.from({length: n}, () => ({}))});
 await checkGlance('ports', {sections: [section('Apps', 1), section('Databases', 2)]}, '3 in use');
-await checkGlance('ports', {}, 'Nothing listening');
+await checkGlance('ports', {}, 'None');
 await checkGlance('docker', {sections: [section('Running', 2), section('Stopped', 1)]}, '2 running');
 await checkGlance('docker', {sections: [section('Stopped', 1)]}, '0 running');
 await checkGlance('git', {sections: [section('Unsaved or unpushed work', 2), section('Clean', 1)]}, '2 with changes');
@@ -150,7 +150,7 @@ await checkGlance('git', {sections: [section('Clean', 1)]}, 'All clean');
 await checkGlance('github', {sections: [section('Waiting for your review', 2), section('Your open pull requests', 1)]}, '2 to review');
 await checkGlance('github', {sections: [section('Your open pull requests', 1)]}, '1 open');
 await checkGlance('projects', {sections: [{rows: [{title: 'Newest project'}, {title: 'Older project'}]}]}, 'Newest project');
-await checkGlance('projects', {sections: []}, 'No projects');
+await checkGlance('projects', {sections: []}, 'None yet');
 await checkGlance('timer', {}, 'Start 25 min');
 startTimer(25);
 try {

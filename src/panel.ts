@@ -53,13 +53,16 @@ function imageOf(item): GdkPixbuf.Pixbuf | null {
     }
     return thumbs.get(item) ?? null;
 }
-function thinBar(fraction = 0) {
+const WARN_COLOR = [0.98, 0.66, 0.25], FULL_COLOR = [0.96, 0.4, 0.4];
+function thinBar(fraction = 0, warn = false) {
     const bar = new Gtk.DrawingArea({height_request: 4, hexpand: true, valign: Gtk.Align.CENTER});
     let value = fraction;
     bar.connect('draw', (w, cr) => {
         const c = w.get_style_context().get_color(w.get_state_flags()), width = w.get_allocated_width();
+        const ink = [c.red, c.green, c.blue], tint = warn && value >= 0.95 ? FULL_COLOR : warn && value >= 0.8 ? WARN_COLOR : ink;
         const line = (to, alpha) => {
-            cr.setSourceRGBA(c.red, c.green, c.blue, alpha);
+            const [r, g, b] = alpha === 1 ? tint : ink;
+            cr.setSourceRGBA(r, g, b, alpha);
             cr.setLineWidth(3);
             cr.setLineCap(Cairo.LineCap.ROUND);
             cr.moveTo(1.5, 2);
@@ -133,17 +136,28 @@ function weatherIcon(icon: string, size: number) {
                 skies.set(icon, null);
             }
         }
-        skies.get(icon)?.render_document(cr, new Rsvg.Rectangle({x: -size * 0.12, y: -size * 0.12, width: size * 1.24, height: size * 1.24}));
+        const sky = skies.get(icon), box = new Rsvg.Rectangle({x: -size * 0.12, y: -size * 0.12, width: size * 1.24, height: size * 1.24});
+        if (sky && lightSky) {
+            cr.pushGroup();
+            sky.render_document(cr, box);
+            const shape = cr.popGroup();
+            cr.save();
+            cr.translate(0, size * 0.04);
+            cr.setSourceRGBA(0.25, 0.27, 0.3, 0.38);
+            cr.mask(shape);
+            cr.restore();
+        }
+        sky?.render_document(cr, box);
         cr.$dispose();
         return false;
     });
     return area;
 }
-let lastView = GLib.getenv('LEDGE_SHOT_VIEW');
+let lastView = GLib.getenv('LEDGE_SHOT_VIEW'), lightSky = false;
 const glanced = new Map<string, {text: string, at: number}>();
 const HOME = {id: 'home', name: 'Home', icon: 'house'}, MUSIC = {id: 'media', name: 'Music', icon: 'music'};
 
-type View = {id: string, name: string, icon: string, action?: Action, button?: Gtk.Button};
+type View = {id: string, name: string, icon: string, action?: Action, button?: Gtk.Button, title?: Gtk.Label};
 type Result = {key: string, widget: Gtk.Widget, activate: () => void};
 
 export class Panel {
@@ -170,6 +184,7 @@ export class Panel {
     declare onClosed: () => void;
     declare info: Action[];
     declare tabs: View[];
+    declare bar: Gtk.Box | undefined;
     declare view: View | null;
     declare win: Gtk.Window | null;
     declare content: Gtk.Box;
@@ -214,6 +229,7 @@ export class Panel {
         only?: string | null, lyrics?: boolean, history: ClipboardHistory, clipboardOn: boolean,
         run?: (action: Action, startTab?: string | null) => void, onSettings: (section?: string) => void, onClosed: () => void}) {
         Object.assign(this, {side, scale, light, actions, aiRows, aiTiles, usageState, weather, openProjects, pinned, togglePin, media, only, lyrics, history, clipboardOn, run, onSettings, onClosed});
+        lightSky = light;
         this.sky = {whereFor, forecast, knownPlace};
         this.info = actions.filter(isCard);
         this._homeGen = 0;
@@ -263,7 +279,7 @@ export class Panel {
         this.content.set({valign: Gtk.Align.START, margin_start: left + MARGIN,
             margin_end: full - left - width + MARGIN, margin_top: this._above, opacity: 0});
         if (!only)
-            this.content.add(this._bar());
+            this.content.add(this.bar = this._bar());
         this.area = addClass(vbox(), 'area');
         this.content.add(this.area);
         this.clipError = label('', 'note', {no_show_all: true, wrap: true});
@@ -474,9 +490,18 @@ export class Panel {
 
     _bar() {
         const bar = new Gtk.Box({spacing: 2}), tabs = addClass(new Gtk.Box({spacing: 2, valign: Gtk.Align.CENTER}), 'views');
+        const named = this.tabs.length <= 6;
         for (const t of this.tabs) {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: t.name}), 'view');
-            b.add(iconWidget(t.icon, 17, 18));
+            const inside = new Gtk.Box({spacing: 6, halign: Gtk.Align.CENTER});
+            inside.add(iconWidget(t.icon, 17, 18));
+            if (named) {
+                t.title = addClass(label(t.name, null, {no_show_all: true}), 'view-name');
+                inside.add(t.title);
+            }
+            b.add(inside);
+            if (!named)
+                addClass(b, 'compact');
             b.connect('clicked', () => this._show(t));
             t.button = b;
             tabs.add(b);
@@ -533,13 +558,17 @@ export class Panel {
             return;
         this._clear();
         this.view = view;
-        this._setWidth(this.only || view?.id === 'home' ? this.box.max : Math.min(TAB_WIDTH, this.box.max));
+        const fit = this.bar ? this.bar.get_preferred_width()[1] + 2 * 8 + 2 : 0;
+        this._setWidth(this.only || view?.id === 'home' ? this.box.max : Math.min(Math.max(TAB_WIDTH, fit), this.box.max));
         if (!this.only)
             lastView = view?.id ?? null;
-        for (const t of this.tabs)
-            t.button?.get_style_context()[t === view || (view?.id === 'media' && t.id === 'home' && !this.only) ? 'add_class' : 'remove_class']('on');
+        for (const t of this.tabs) {
+            const on = t === view || (view?.id === 'media' && t.id === 'home' && !this.only);
+            t.button?.get_style_context()[on ? 'add_class' : 'remove_class']('on');
+            t.title?.set_visible(on);
+        }
         if (!view)
-            this._say('Switch on features in Settings.');
+            this._say('Nothing to show yet. Switch on the features you want in Settings.', ['Open Settings', this._openSettings('features')]);
         else if (view.id === 'clipboard')
             this._clips();
         else if (view.id === 'ai')
@@ -579,8 +608,23 @@ export class Panel {
             focus.grab_focus();
     }
 
-    _say(text) {
-        this.area.add(label(text, 'note', {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 48}));
+    _say(text, action: [string, () => void] | null = null) {
+        const box = vbox(8);
+        box.add(label(text, 'note', {wrap: true, ellipsize: Pango.EllipsizeMode.NONE, max_width_chars: 48}));
+        if (action) {
+            const b = addClass(new Gtk.Button({label: action[0], halign: Gtk.Align.START, margin_start: 10}), 'chip-button');
+            b.connect('clicked', action[1]);
+            this.focusTargets.set('say', b);
+            box.add(b);
+        }
+        this.area.add(box);
+    }
+
+    _openSettings(section?: string) {
+        return () => {
+            this.close();
+            this.onSettings(section);
+        };
     }
 
     _card(action, startTab = null, target = null) {
@@ -625,8 +669,12 @@ export class Panel {
             if (r.rest)
                 top.pack_end(label(r.rest, 'quiet', {margin_end: 12}), false, false, 0);
             box.add(top);
-            if (r.used !== undefined)
-                box.add(new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, r.used / 100))}));
+            if (r.used !== undefined) {
+                const bar = new Gtk.ProgressBar({fraction: Math.max(0, Math.min(1, r.used / 100))});
+                if (r.used >= 80)
+                    addClass(bar, r.used >= 95 ? 'full' : 'warn');
+                box.add(bar);
+            }
             b.add(box);
             b.connect('clicked', () => {
                 this._clear();
@@ -689,7 +737,7 @@ export class Panel {
             box.add(row);
         }
         if (!box.get_children().length)
-            this._say('Switch on features in Settings.');
+            this._say('Nothing to show yet. Switch on the features you want in Settings.', ['Open Settings', this._openSettings('features')]);
     }
 
     _topRow(gen) {
@@ -762,8 +810,16 @@ export class Panel {
                     col.add(addClass(label(`${d.high}°`, null, {xalign: 0.5}), 'weather-high'));
                     days.add(col);
                 }
+            } else if (error) {
+                const help = vbox(4);
+                help.valign = Gtk.Align.END;
+                help.add(addClass(label('Weather unavailable', 'quiet', {xalign: 0.5}), 'small'));
+                const fix = addClass(new Gtk.Button({label: 'Choose a city'}), 'chip-button');
+                fix.connect('clicked', this._openSettings('weather'));
+                help.add(fix);
+                days.add(help);
             } else {
-                days.add(addClass(label(error ? 'Weather unavailable' : 'Getting the weather…', 'quiet', {xalign: 0.5}), 'small'));
+                days.add(addClass(label('Getting the weather…', 'quiet', {xalign: 0.5}), 'small'));
             }
             card.add(days);
             card.show_all();
@@ -1061,17 +1117,18 @@ export class Panel {
             card.add(b);
             return card;
         }
+        const roomy = tiles.length < (song ? 3 : 4);
         for (const t of tiles) {
             const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: `${t.title}: ${t.value}\n${t.sub}`}), 'home-line');
             const box = vbox(4), top = new Gtk.Box({spacing: 8});
             top.add(iconWidget(t.icon, 15, 18));
             top.pack_start(label(t.title, 'home-name', {max_width_chars: 12}), true, true, 0);
-            if (!song)
-                top.add(addClass(label(t.sub.replace(/^Resets in /, '').replace(/ d\b/, 'd').replace(/ h\b/, 'h').replace(/ min\b/, 'm'), 'quiet', {max_width_chars: song ? 7 : 12}), 'small'));
             top.add(addClass(label(t.value, null, {width_chars: 4, xalign: 1}), 'home-value'));
             box.add(top);
             if (t.used !== undefined)
-                box.add(thinBar(t.used / 100).widget);
+                box.add(thinBar(t.used / 100, true).widget);
+            if (roomy && t.sub)
+                box.add(addClass(label(t.sub, 'quiet', {max_width_chars: 24}), 'small'));
             b.add(box);
             b.connect('clicked', open);
             this.focusTargets.set(`ai:${t.icon}`, b);

@@ -212,7 +212,7 @@ check(!p.focusTargets.has('song') && idleCards.length === 2 && idleCards.include
     idleRow instanceof Gtk.Box && idleRow.orientation === Gtk.Orientation.HORIZONTAL && idleRow === featureCard.get_parent() &&
     featureCard instanceof Gtk.Box && featureCard.get_children().length === 3 && featureKeys(p) === 'glance:projects,glance:ports,glance:docker',
     'Home puts AI limits beside three feature rows when there is no song');
-check(labels().includes('1h 15m'), 'Home shows a compact AI reset time when there is no song');
+check(labels().includes('Resets in 1 h 15 min'), 'Home shows when the AI limit resets under its bar');
 await wait();
 const projectRow = p.focusTargets.get('glance:projects');
 check(projectRow?.get_parent() === featureCard && projectRow.tooltip_text === 'Open Projects' &&
@@ -234,6 +234,17 @@ p.refresh();
 press(p.focusTargets.get('codex'));
 button('‹  All providers').clicked();
 check(!p.tool && p.win.get_focus() === p.focusTargets.get('codex'), 'Back restores provider focus');
+rows = [{icon: 'codex', title: 'Codex', value: '84%', used: 84, caption: '5 hours'}, {icon: 'claude', title: 'Claude', value: '97%', used: 97, caption: 'week'},
+    {icon: 'copilot', title: 'Copilot', value: '20%', used: 20, caption: 'week'}];
+p.refresh();
+const tints = widgets(p.area).filter(w => w instanceof Gtk.ProgressBar).map(w => ['warn', 'full'].find(c => w.get_style_context().has_class(c)) ?? 'plain');
+check(tints.join() === 'warn,full,plain', 'limit bars turn amber at 80% and red at 95%');
+p._show(null);
+check((p.focusTargets.get('say') as Gtk.Button)?.label === 'Open Settings', 'an empty panel offers to open Settings');
+p.focusTargets.delete('say');
+show('ai');
+rows = [{icon: 'codex', title: 'Codex', value: '3%', caption: 'week'}];
+p.refresh();
 let portsReady;
 const portData = {tabs: [{id: 'db', title: 'Databases', icon: 'database'}],
     sections: [{tab: 'db', title: 'Databases', rows: [{id: 'db1', title: 'Database', tile: 'database', ports: [{port: 5432, tip: 'Port 5432', run: null}]}]}]};

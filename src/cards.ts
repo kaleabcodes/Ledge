@@ -598,7 +598,7 @@ export async function glance(a: {type: string, value?: any}) {
     const count = title => d.sections?.find(x => x.title === title)?.rows.length ?? 0;
     switch (a.type) {
     case 'ports':
-        return rows.length ? `${rows.length} in use` : 'Nothing listening';
+        return rows.length ? `${rows.length} in use` : 'None';
     case 'docker':
         return `${count('Running')} running`;
     case 'git': {
@@ -610,7 +610,7 @@ export async function glance(a: {type: string, value?: any}) {
         return n ? `${n} to review` : `${count('Your open pull requests')} open`;
     }
     case 'projects':
-        return rows[0]?.title ?? 'No projects';
+        return rows[0]?.title ?? 'None yet';
     case 'timer':
         return timer.id ? `${rows[0].title} left` : 'Start 25 min';
     case 'servers': {

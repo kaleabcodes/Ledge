@@ -9,14 +9,14 @@ import {gdkEvent, moveTo, prepare} from './place.js';
 
 const CARD_W = 340, WIDE = {ports: 420, ai: 420}, MAX_H = 640, SEARCH_FROM = 9;
 
-const css = (paper, ink, red) => `
+const css = (paper, ink, red, quiet = '.62') => `
 .qa-window { background: transparent; }
 .qa { background: ${paper}; color: rgb(${ink}); border-radius: 20px; border: 1px solid rgba(${ink},.14); padding: 8px; }
 .qa * { color: inherit; background: none; border: none; box-shadow: none; text-shadow: none; outline-color: rgba(${ink},.6); }
 .qa .head { padding: 4px 4px 4px 10px; }
 .qa .title { font-weight: 600; font-size: 15px; }
-.qa .quiet { color: rgba(${ink},.62); font-size: 12px; }
-.qa .section { color: rgba(${ink},.62); font-size: 12px; padding: 10px 10px 4px; }
+.qa .quiet { color: rgba(${ink},${quiet}); font-size: 12px; }
+.qa .section { color: rgba(${ink},${quiet}); font-size: 12px; padding: 10px 10px 4px; }
 .qa .note { color: rgba(${ink},.82); font-size: 13px; padding: 8px 10px 6px; }
 .qa .value { font-feature-settings: "tnum"; }
 .qa .stat { font-size: 30px; font-weight: 600; font-feature-settings: "tnum"; }
@@ -35,7 +35,7 @@ const css = (paper, ink, red) => `
 .qa .row { border-radius: 12px; padding: 2px 4px 2px 10px; min-height: 40px; }
 .qa .row.plain { padding-right: 10px; }
 .qa .row.hover { background: rgba(${ink},.07); }
-.qa button { border-radius: 9px; padding: 0; min-height: 30px; min-width: 30px; color: rgba(${ink},.62); }
+.qa button { border-radius: 9px; padding: 0; min-height: 30px; min-width: 30px; color: rgba(${ink},${quiet}); }
 .qa button:hover { background: rgba(${ink},.12); color: rgb(${ink}); }
 .qa button:disabled { opacity: .35; }
 .qa button.main, .qa button.main:hover { background: none; color: rgb(${ink}); }
@@ -92,9 +92,11 @@ const css = (paper, ink, red) => `
 .qa.panel button.play { min-width: 50px; min-height: 50px; padding: 0; border-radius: 25px; background: rgb(${ink}); color: ${paper}; }
 .qa.panel button.play:hover, .qa.panel button.play:focus { background: rgba(${ink},.85); }
 .qa.panel .views { background: rgba(${ink},.07); border-radius: 13px; padding: 3px; }
-.qa.panel button.view { color: rgba(${ink},.62); min-height: 30px; min-width: 40px; padding: 0; border-radius: 10px; }
+.qa.panel button.view { color: rgba(${ink},${quiet}); min-height: 30px; min-width: 40px; padding: 0; border-radius: 10px; }
 .qa.panel button.view:hover, .qa.panel button.view:focus { color: rgb(${ink}); background: rgba(${ink},.07); }
-.qa.panel button.view.on { color: ${paper}; background: rgb(${ink}); }
+.qa.panel button.view.on { color: ${paper}; background: rgb(${ink}); padding: 0 12px 0 10px; }
+.qa.panel button.view.compact { min-width: 30px; }
+.qa.panel .view-name { font-size: 13px; font-weight: 600; }
 .qa.panel button.tool-icon { min-width: 32px; min-height: 32px; border-radius: 16px; }
 .qa.panel .area { padding: 8px 0 0; }
 .qa.panel .area entry { margin: 0 0 4px; }
@@ -105,6 +107,8 @@ const css = (paper, ink, red) => `
 .qa.panel button.ai:hover, .qa.panel button.ai:focus { background: rgba(${ink},.07); }
 .qa.panel button.ai .figure { font-size: 17px; font-weight: 600; font-feature-settings: "tnum"; }
 .qa.panel button.ai trough, .qa.panel button.ai progress { min-height: 6px; min-width: 6px; }
+.qa progressbar.warn progress { background: #faa840; }
+.qa progressbar.full progress { background: #f56666; }
 .qa.panel .line { min-height: 36px; padding: 0 10px; border-radius: 10px; color: rgb(${ink}); }
 .qa.panel button.line:hover, .qa.panel button.line:focus { background: rgba(${ink},.07); }
 .qa.panel .empty-actions { padding: 2px 10px 6px; }
@@ -187,7 +191,7 @@ const css = (paper, ink, red) => `
 const provider = new Gtk.CssProvider();
 let providerAdded = false;
 export function applyCss(light) {
-    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51', '#c62828') : css('#262626', '232,232,232', '#ff6b6b')));
+    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51', '#c62828', '.74') : css('#262626', '232,232,232', '#ff6b6b')));
     if (!providerAdded)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default()!, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER);
     providerAdded = true;
