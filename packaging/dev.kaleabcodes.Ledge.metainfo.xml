@@ -28,6 +28,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.9" date="2026-12-23">
+      <description><p>The panel opens smoothly again, without stepped or cut-off edges while it grows.</p></description>
+    </release>
     <release version="0.9.8" date="2026-12-23">
       <description><p>Fewer, clearer tabs: Projects, Ports, Git, Docker, GitHub and Servers share one Dev tab. AI rows say when a limit will run out at your pace, and Ledge tells you when it is back. The keyboard shortcut opens a search that finds projects, ports, Settings and focus timers. The focus timer can pause notifications and counts your focus time. Update Ledge from Settings, and the island no longer shows black boxes on some desktops.</p></description>
     </release>
