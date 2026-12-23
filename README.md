@@ -66,7 +66,8 @@ On KDE, Hyprland and Sway, also install **gtk-layer-shell** and **wl-clipboard**
 Open **Ledge** from your apps. Click the island to open the panel, right-click it for Settings, or quit from the tray icon.
 
 ```bash
-ledge --toggle     # open or close the panel; bind it to a key in Settings
+ledge --search     # open the panel ready to type; the keyboard shortcut runs this
+ledge --toggle     # open or close the panel
 ledge --settings   # open Settings
 ledge --quit       # quit Ledge
 ```

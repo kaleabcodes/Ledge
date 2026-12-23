@@ -12,7 +12,7 @@ import {ICONS, paintIcon} from './icons.js';
 import {chosenTheme, PRESETS, rgb, toHex} from './colors.js';
 import {draw, hubSpot, setTheme} from './draw.js';
 import {placement} from './desktop.js';
-import {COMMAND, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut} from './system.js';
+import {COMMAND, canQuiet, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut} from './system.js';
 import type {Action} from './config.js';
 import {findPlace, zoneCity} from './weather.js';
 
@@ -413,6 +413,9 @@ switch:checked > slider { background: ${paper}; }
     combo('Open with', ['Click', 'Hover'], config.openOn === 'hover' ? 1 : 0,
         i => { config.openOn = i ? 'hover' : 'click'; save(); });
     toggle('Auto-hide', 'Shrink to a thin strip when not in use', config.autoHide, v => { config.autoHide = v; save(); });
+    if (canQuiet)
+        toggle('Quiet while focusing', 'Pause notification banners while the focus timer runs', config.focusQuiet,
+            v => { config.focusQuiet = v; save(); });
     into = musicGroup;
     toggle('Song change message', 'While Music is on, the island shows each new song for a moment', config.songMessage,
         v => { config.songMessage = v; save(); });
@@ -428,7 +431,7 @@ switch:checked > slider { background: ${paper}; }
     const shortcut = new Adw.ActionRow({title: 'Keyboard shortcut', activatable: canSetShortcut});
     shortcut.add_prefix(new Gtk.Image({icon_name: 'input-keyboard-symbolic'}));
     if (!canSetShortcut) {
-        const command = `${COMMAND} --toggle`;
+        const command = `${COMMAND} --search`;
         shortcut.subtitle = `Add it in your desktop's keyboard settings, with the command ${command}`;
         const copy = new Gtk.Button({icon_name: 'edit-copy-symbolic', tooltip_text: 'Copy command',
             valign: Gtk.Align.CENTER, css_classes: ['flat']});

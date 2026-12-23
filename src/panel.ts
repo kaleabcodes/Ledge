@@ -8,8 +8,8 @@ import PangoCairo from 'gi://PangoCairo';
 import Cairo from 'cairo';
 import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
-import {CARDS, glance, readSystem, startTimer, stopTimer, timer, timerLeft} from './cards.js';
-import {DEV, MAX_PINS, ON_HOME, loadConfig, saveConfig, setWelcomed, welcomed} from './config.js';
+import {CARDS, focusToday, glance, readSystem, startTimer, stopTimer, timer, timerLeft} from './cards.js';
+import {DEV, MAX_PINS, ON_HOME, loadConfig, loadState, saveConfig, saveState, setWelcomed, welcomed} from './config.js';
 import {forecast, iconPath, knownPlace, lastForecast, placeName, whereFor} from './weather.js';
 import Rsvg from 'gi://Rsvg?version=2.0';
 import type {Forecast, WeatherConfig} from './weather.js';
@@ -702,6 +702,8 @@ export class Panel {
             top.add(label(r.title, 'name'));
             top.pack_end(label(r.value, 'figure', {width_chars: 5, xalign: 1}), false, false, 0);
             top.pack_end(label(r.caption, 'quiet'), false, false, 0);
+            if (r.soon)
+                top.pack_end(addClass(label(r.soon, null, {margin_end: 12}), 'soon'), false, false, 0);
             if (r.rest)
                 top.pack_end(label(r.rest, 'quiet', {margin_end: 12}), false, false, 0);
             box.add(top);
@@ -968,7 +970,8 @@ export class Panel {
             words.valign = Gtk.Align.CENTER;
             words.add(addClass(label(running ? 'Focusing' : 'Focus'), 'timer-title'));
             const ends = GLib.DateTime.new_now_local().add_seconds(timerLeft())?.format('%H:%M') ?? '';
-            sub = addClass(label(running ? `Ends ${ends}` : 'Tap to start', 'quiet', {max_width_chars: 14}), 'small');
+            const done = focusToday();
+            sub = addClass(label(running ? `Ends ${ends}` : done ? `${done} min today` : 'Tap to start', 'quiet', {max_width_chars: 14}), 'small');
             words.add(sub);
             top.pack_start(words, true, true, 0);
             card.add(top);
@@ -1580,7 +1583,29 @@ export class Panel {
         return b;
     }
 
+    _commands() {
+        const pages = [['features', 'Features'], ['dev', 'Dev'], ['appearance', 'Appearance'], ['behavior', 'Behavior'],
+            ['media', 'Music and clipboard'], ['ai', 'AI usage'], ['weather', 'Weather']];
+        return [
+            ...timer.id ? [{key: 'cmd:stop', tile: 'timer', title: 'Stop focus', stay: true, run: () => stopTimer()}]
+                : [25, 45, 90].map(m => ({key: `cmd:focus:${m}`, tile: 'timer', title: `Focus for ${m} min`, run: () => startTimer(m)})),
+            ...this.dev.map(a => ({key: `dev:${a.type}`, tile: a.icon, title: a.name, sub: 'Dev', here: true, run: () => this.showAction(a)})),
+            ...this.tabs.map(t => ({key: `tab:${t.id}`, tile: t.icon, title: t.name, sub: 'Tab', here: true, run: () => this._show(t)})),
+            ...this.actions.filter(a => !isCard(a)).map(a => ({key: `quick:${a.name}`, tile: a.icon, title: a.name, sub: 'Action', here: true, run: () => this._use(a)})),
+            ...pages.map(([id, name]) => ({key: `cmd:settings:${id}`, tile: 'settings', title: id === 'features' ? 'Settings' : `${name} settings`,
+                run: () => this.onSettings(id)})),
+        ];
+    }
+
+    _remember(key) {
+        if (typeof key !== 'string')
+            return;
+        const state = loadState();
+        saveState({...state, recent: [key, ...state.recent.filter(k => k !== key)].slice(0, 8)});
+    }
+
     async _runRow(r) {
+        this._remember(r.key);
         if (r.here) {
             r.run();
             return;
@@ -1661,17 +1686,32 @@ export class Panel {
         this.area.get_children().filter(c => c !== this.search).forEach(c => c.destroy());
         this.focusTargets.clear();
         const q = this.query;
-        const found = !q ? [] : [
-            ...this.tabs.filter(t => t.name.toLowerCase().includes(q)).map(t => ({key: t, tile: t.icon, title: t.name, run: () => this._show(t), here: true})),
-            ...this.actions.filter(a => !isCard(a) && a.name.toLowerCase().includes(q)).map(a => ({key: a, tile: a.icon, title: a.name, run: () => this._use(a), here: true})),
-            ...this.info.flatMap(a => (this.rows.get(a) ?? []).filter(r => rowText(r).includes(q)).map(r => ({tile: a.icon, ...r}))),
-        ];
+        const commands = this._commands(), rows = this.info.flatMap(a => (this.rows.get(a) ?? []).map(r => ({tile: a.icon, ...r})));
+        const recentKeys = loadState().recent;
+        const rank = (r, text: string) => {
+            const at = text.indexOf(q), recent = recentKeys.indexOf(r.key);
+            return (at === 0 ? 0 : at > 0 && /\W/.test(text[at - 1]) ? 1 : 2) * 10 + (recent < 0 ? 9 : recent);
+        };
+        const matches = (list, text) => list.map(r => [r, text(r)]).filter(([, t]) => t.includes(q)).sort((a, b) => rank(a[0], a[1]) - rank(b[0], b[1])).map(([r]) => r);
+        const all = [...commands, ...rows];
+        const recent = recentKeys.map(k => all.find(r => r.key === k)).filter(Boolean).slice(0, 5);
+        const pages = (r) => r.key.startsWith('cmd:settings:') && r.key !== 'cmd:settings:features' && q.length < 3;
+        const found = q ? [...matches(commands.filter(r => !pages(r)), r => r.title.toLowerCase()), ...matches(rows, rowText)]
+            : [...recent, ...['cmd:focus:25', 'cmd:stop', 'cmd:settings:features', 'dev:'].flatMap(k => commands.filter(r => r.key.startsWith(k)))
+                .filter(r => !recent.includes(r)).slice(0, recent.length ? 3 : 6)];
         const copies = q && this.clipboardOn ? this.history.items.filter(i => searchText(i).includes(q)) : [];
         this.results = found.slice(0, 60).map(r => ({key: r.key, widget: this._line(r), activate: () => this._runRow(r)}));
         for (const item of copies.slice(0, 60 - this.results.length))
             this.results.push({key: item.id, widget: this._clip(item), activate: () => this._copy(item)});
+        const heading = (text: string) => addClass(label(text, 'quiet'), 'group-name');
+        const widgets = this.results.map(r => r.widget);
+        if (!q && widgets.length) {
+            if (recent.length)
+                widgets.unshift(heading('Recent'));
+            widgets.splice(recent.length ? recent.length + 1 : 0, 0, heading('Try'));
+        }
         if (this.results.length)
-            this.resultScroll = this._list(this.results.map(r => r.widget));
+            this.resultScroll = this._list(widgets);
         if (this.loadingRows?.size && q)
             this._say(`Searching ${[...this.loadingRows].map(a => a.name).join(', ')}…`);
         else if (!this.results.length)

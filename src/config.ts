@@ -153,6 +153,7 @@ export function loadConfig() {
         aiOff: Array.isArray(c.aiOff) ? c.aiOff.filter(k => Object.hasOwn(PROVIDERS, k))
             : ['cursor'],
         warnings: c.warnings !== false,
+        focusQuiet: c.focusQuiet !== false,
         aiShow: AI_SHOW.includes(c.aiShow) ? c.aiShow : '5h',
         face: c.face !== false,
         songMessage: c.songMessage !== false,
@@ -179,6 +180,7 @@ export function loadState() {
         side: SIDES.includes(s.side) ? s.side : 'right',
         rel: Number.isFinite(s.rel) ? Math.max(0, Math.min(1, s.rel)) : 0.6,
         pins: Array.isArray(s.pins) ? s.pins.filter(k => Object.hasOwn(PROVIDERS, k) || k === 'media') : null,
+        recent: Array.isArray(s.recent) ? s.recent.filter(k => typeof k === 'string').slice(0, 8) : [],
     };
 }
 export const saveState = s => write('state.json', s);

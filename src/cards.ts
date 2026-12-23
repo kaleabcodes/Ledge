@@ -70,7 +70,27 @@ const lastWork = dir => Math.max(...[dir, `${dir}/.git/index`].map(p => {
 }));
 const composeFile = dir => ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'].some(f => exists(dir, f));
 
-export const timer = {end: 0, total: 0, id: 0, onChange() {}};
+export const timer = {end: 0, total: 0, id: 0, onChange() {}, onFocus: (_on: boolean) => false};
+const focusPath = GLib.build_filenamev([CONFIG_DIR, 'data', 'focus.json']);
+const today = () => GLib.DateTime.new_now_local().format('%F');
+export function focusToday() {
+    try {
+        const f = JSON.parse(readText(focusPath));
+        return f.day === today() ? Math.floor(f.seconds / 60) : 0;
+    } catch {
+        return 0;
+    }
+}
+function addFocus(seconds: number) {
+    if (seconds < 60)
+        return;
+    try {
+        GLib.mkdir_with_parents(GLib.path_get_dirname(focusPath), 0o700);
+        GLib.file_set_contents(focusPath, JSON.stringify({day: today(), seconds: focusToday() * 60 + seconds}));
+    } catch (e) {
+        logError(e, 'Saving focus time');
+    }
+}
 export const timerLeft = () => left();
 const left = () => Math.max(0, Math.ceil((timer.end - GLib.get_monotonic_time()) / 1e6));
 export const timerLive = () => timer.id
@@ -85,16 +105,22 @@ export function startTimer(minutes) {
             return GLib.SOURCE_CONTINUE;
         }
         timer.id = 0;
+        addFocus(timer.total);
+        timer.onFocus(false);
         notify('Time is up', `${minutes} minutes finished`, 'timer');
         timer.onChange();
         return GLib.SOURCE_REMOVE;
     });
+    const quiet = timer.onFocus(true);
     timer.onChange();
-    island.announce({icon: 'timer', title: 'Timer started', text: `${minutes} minutes`});
+    island.announce({icon: 'timer', title: 'Timer started', text: quiet ? `${minutes} minutes, notifications paused` : `${minutes} minutes`});
 }
 export function stopTimer() {
-    if (timer.id)
+    if (timer.id) {
         GLib.source_remove(timer.id);
+        addFocus(timer.total - left());
+        timer.onFocus(false);
+    }
     timer.id = 0;
     timer.onChange();
 }
@@ -294,6 +320,59 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath, hi
     };
 }
 
+type Sample = [number, number, number];
+const LOOKBACK = (title: string) => /week$/i.test(title) ? 86400 : 3600;
+const MIN_SPAN = (title: string) => /week$/i.test(title) ? 7200 : 600;
+export function addSamples(limits, history: Record<string, Sample[]>, now = Date.now() / 1000) {
+    for (const [tool, list] of Object.entries(limits) as [string, Limit[]][]) {
+        for (const l of list) {
+            if (!l.resets || !Number.isFinite(l.used))
+                continue;
+            const key = `${tool} ${l.title}`;
+            const kept = (history[key] ?? []).filter(([t, , resets]) => Math.abs(resets - l.resets!) < 120 && now - t <= LOOKBACK(l.title));
+            if (!kept.length || now - kept.at(-1)![0] >= 60 || kept.at(-1)![1] !== l.used)
+                kept.push([now, l.used, l.resets]);
+            history[key] = kept.slice(-120);
+        }
+    }
+    for (const key of Object.keys(history))
+        if (!history[key].some(([t]) => now - t <= 86400))
+            delete history[key];
+    return history;
+}
+
+export function runsOut(samples: Sample[] = [], title: string, now = Date.now() / 1000) {
+    const recent = samples.filter(([t]) => now - t <= LOOKBACK(title));
+    if (recent.length < 2)
+        return null;
+    const [t0, u0] = recent[0], [t1, u1, resets] = recent.at(-1)!;
+    if (t1 - t0 < MIN_SPAN(title) || u1 <= u0 || u1 >= 100)
+        return null;
+    const at = t1 + (100 - u1) / ((u1 - u0) / (t1 - t0));
+    return at > now && at < resets ? at : null;
+}
+
+const historyPath = GLib.build_filenamev([CONFIG_DIR, 'data', 'limit-history.json']);
+let history: Record<string, Sample[]> | null = null;
+export function trackLimits(usage) {
+    if (!history) {
+        try {
+            history = JSON.parse(readText(historyPath)) ?? {};
+        } catch {
+            history = {};
+        }
+    }
+    addSamples(planLimits(usage), history!);
+    try {
+        GLib.mkdir_with_parents(GLib.path_get_dirname(historyPath), 0o700);
+        GLib.file_set_contents(historyPath, JSON.stringify(history));
+    } catch (e) {
+        logError(e, 'Saving limit history');
+    }
+}
+export const outAt = (tool: string, title: string) => runsOut(history?.[`${tool} ${title}`], title);
+const hhmm = (t: number) => GLib.DateTime.new_from_unix_local(Math.floor(t)).format('%H:%M');
+
 const WARN_AT = [100, 90, 80];
 export function newWarnings(limits, warned) {
     const out: {icon: string, ms: number, title: string, text: string}[] = [];
@@ -314,6 +393,28 @@ export function newWarnings(limits, warned) {
     return out;
 }
 
+export function paceWarnings(limits, warned, out = outAt, now = Date.now() / 1000) {
+    const notes: {icon: string, ms: number, title: string, text: string}[] = [];
+    for (const [tool, name] of Object.entries(PROVIDERS)) {
+        for (const l of ai.off.includes(tool) ? [] : limits[tool] ?? []) {
+            const at = l.used < 80 && l.resets ? out(tool, l.title) : null;
+            const key = `${tool} ${l.title} pace`;
+            if (!at || at - now > 45 * 60 || warned[key]?.resets === l.resets)
+                continue;
+            warned[key] = {resets: l.resets};
+            notes.push({icon: tool, ms: 6000, title: `${name}: out by ${hhmm(at)}`, text: `${l.title} limit, at this pace`});
+        }
+    }
+    for (const [key, w] of Object.entries(warned) as [string, any][]) {
+        const tool = key.split(' ')[0];
+        if (w.level !== 100 || w.back || !w.resets || w.resets > now || !PROVIDERS[tool] || ai.off.includes(tool))
+            continue;
+        w.back = true;
+        notes.push({icon: tool, ms: 6000, title: `${PROVIDERS[tool]} is back`, text: `${key.slice(tool.length + 1)} limit has reset`});
+    }
+    return notes;
+}
+
 const warnedPath = GLib.build_filenamev([CONFIG_DIR, 'data', 'warned.json']);
 export function announceLimits(usage) {
     let warned = {};
@@ -321,7 +422,8 @@ export function announceLimits(usage) {
         warned = JSON.parse(readText(warnedPath)) ?? {};
     } catch {
     }
-    const list = newWarnings(planLimits(usage), warned);
+    const limits = planLimits(usage);
+    const list = [...newWarnings(limits, warned), ...paceWarnings(limits, warned)];
     if (!list.length)
         return;
     GLib.mkdir_with_parents(GLib.path_get_dirname(warnedPath), 0o700);
@@ -338,7 +440,8 @@ export function aiRows(usage) {
         if (!top && !days?.some(d => d.tokens))
             return null;
         const tokens = days ? `${short(days.at(-1).tokens)} tokens today` : null;
-        return {icon: k, title: PROVIDERS[k], used: top?.used,
+        const out = top?.resets ? outAt(k, top.title) : null;
+        return {icon: k, title: PROVIDERS[k], used: top?.used, soon: out ? `Out by ${hhmm(out)}` : null,
             rest: list.filter(l => l !== top).map(l => `${l.title} ${Math.round(l.used)}%`).join(', '),
             value: top ? `${Math.round(top.used)}%` : short(days.at(-1).tokens),
             caption: top ? (/week$/i.test(top.title) ? 'week' : /5 hours$/i.test(top.title) ? '5 hours' : top.title.toLowerCase()) : 'today',
@@ -371,8 +474,9 @@ export function aiHome(usage, show = '5h', now = Date.now() / 1000) {
         const pick = list.find(l => WINDOWS[show]?.test(l.title)) ?? list.toSorted((a, b) => b.used - a.used)[0];
         if (!pick)
             return {icon: r.icon, title: r.title, value: r.value, sub: 'Tokens today'};
+        const out = pick.resets ? outAt(r.icon, pick.title) : null;
         return {icon: r.icon, title: r.title, used: pick.used, value: `${Math.round(pick.used)}%`,
-            sub: pick.resets ? `Resets in ${untilText(pick.resets - now)}` : pick.title};
+            sub: out ? `Out by ${hhmm(out)} at this pace` : pick.resets ? `Resets in ${untilText(pick.resets - now)}` : pick.title};
     }).toSorted((a, b) => (b.used ?? -1) - (a.used ?? -1)).slice(0, 3);
 }
 

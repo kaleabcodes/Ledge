@@ -271,6 +271,16 @@ const portRow = p.card?.groups?.flatMap(group => group.rows).find(row => row.id 
 check(inDev(p, 'ports') && p.card.tab === 'db' && portRow?.visible &&
     portRow.get_style_context().has_class('selected') && p.win?.get_focus() === portRow,
     'Enter reveals and focuses the matching port row');
+p._startSearch('');
+check(p.results[0]?.key === 'db1' || String(p.results[0]?.key).includes('db1'), 'an empty search lists the last used result first');
+check(labels().includes('Recent') && labels().includes('Try') && p.results.some(r => r.key === 'cmd:focus:25'),
+    'an empty search groups recent results and suggestions');
+p._startSearch('focus');
+check(p.results[0]?.key === 'cmd:focus:25', 'search finds commands such as a focus timer');
+p._startSearch('ports');
+check(p.results.some(r => r.key === 'dev:ports'), 'search finds a Dev section by name');
+p._startSearch('weather');
+check(p.results.some(r => r.key === 'cmd:settings:weather'), 'search opens Settings pages');
 show('clipboard');
 p.focusTargets.get(copy.id).grab_focus();
 history.add({type: 'link', text: 'https://example.test'});

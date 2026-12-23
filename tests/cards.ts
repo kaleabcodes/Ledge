@@ -1,10 +1,12 @@
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
-import {CARDS, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, startTimer, stopTimer, timerLive} from '../src/cards.js';
+import {CARDS, addSamples, paceWarnings, runsOut, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, focusToday, startTimer, stopTimer, timer, timerLive} from '../src/cards.js';
 import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
 import {loadConfig, saveConfig} from '../src/config.js';
 import {describe as sky, forecastUrl, iconPath, knownPlace, readForecast, zoneCity} from '../src/weather.js';
 import type {WeatherConfig} from '../src/weather.js';
+import {canQuiet, setQuiet} from '../src/system.js';
 let failed = 0;
 function check(name, ok) {
     print(ok ? 'ok  ' : 'FAIL', name);
@@ -29,6 +31,30 @@ startTimer(25);
 check('timer shows on the island', timerLive()?.text === '25 min');
 stopTimer();
 check('timer stops', timerLive() === null);
+{
+    const asked: boolean[] = [];
+    timer.onFocus = on => { asked.push(on); return on; };
+    startTimer(25);
+    timer.end = GLib.get_monotonic_time() + 10 * 60 * 1e6;
+    stopTimer();
+    check('the focus timer pauses notifications and resumes them when stopped', asked.join() === 'true,false');
+    check('stopping the timer counts the minutes focused today', focusToday() === 15);
+    stopTimer();
+    check('stopping again does not count twice', focusToday() === 15 && asked.length === 2);
+    timer.onFocus = () => false;
+}
+if (canQuiet && GLib.getenv('GSETTINGS_BACKEND') === 'memory') {
+    const banners = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+    banners.set_boolean('show-banners', true);
+    const paused = setQuiet(true) && !banners.get_boolean('show-banners');
+    setQuiet(false);
+    check('focus mode pauses banners and turns them back on', paused && banners.get_boolean('show-banners'));
+    banners.set_boolean('show-banners', false);
+    setQuiet(true);
+    setQuiet(false);
+    check('focus mode leaves banners off when they were already off', !banners.get_boolean('show-banners'));
+    banners.reset('show-banners');
+}
 
 const fixtureDir = GLib.dir_make_tmp('ledge-cards-XXXXXX');
 const file = `${fixtureDir}/limits.json`;
@@ -181,6 +207,32 @@ try { readForecast({}, ''); } catch { broke = true; }
 check('weather: a bad answer is an error', broke);
 check('weather: Fahrenheit asks for it', forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'f', hint: true}).includes('temperature_unit=fahrenheit') &&
     !forecastUrl({on: true, auto: false, place: 'x', lat: 1, lon: 2, unit: 'c', hint: true}).includes('fahrenheit'));
+{
+    const t = 1_800_000_000, resets = t + 4 * 3600, five = 'Current session, 5 hours';
+    const history = {};
+    addSamples({claude: [{title: five, used: 20, resets}]}, history, t);
+    addSamples({claude: [{title: five, used: 30, resets}]}, history, t + 1200);
+    const samples = history[`claude ${five}`];
+    check('forecast: samples are kept per limit', samples?.length === 2);
+    check('forecast: 10% in 20 minutes runs out 140 minutes later', runsOut(samples, five, t + 1200) === t + 1200 + 140 * 60);
+    check('forecast: no forecast from one sample or a flat limit', runsOut(samples.slice(0, 1), five, t) === null &&
+        runsOut([[t, 30, resets], [t + 1200, 30, resets]], five, t + 1200) === null);
+    check('forecast: none when the limit resets first', runsOut([[t, 10, t + 1800], [t + 1200, 20, t + 1800]], five, t + 1200) === null);
+    addSamples({claude: [{title: five, used: 2, resets: resets + 18000}]}, history, t + 1300);
+    check('forecast: a new window starts fresh', history[`claude ${five}`].length === 1);
+    const off = ai.off;
+    ai.off = [];
+    const warned = {}, limits = {claude: [{title: five, used: 60, resets}]};
+    const soon = paceWarnings(limits, warned, () => t + 1800, t);
+    check('forecast: the island warns once when a limit runs out within 45 minutes', soon.length === 1 &&
+        soon[0].title.startsWith('Claude: out by') && paceWarnings(limits, warned, () => t + 1800, t).length === 0);
+    check('forecast: no pace warning when it is far away', paceWarnings(limits, {}, () => t + 4 * 3600, t).length === 0);
+    const back = {[`codex ${five}`]: {level: 100, resets: t - 10}};
+    const notes = paceWarnings({}, back, () => null, t);
+    check('a reached limit says it is back once it resets', notes.length === 1 && notes[0].title === 'Codex is back' &&
+        paceWarnings({}, back, () => null, t).length === 0);
+    ai.off = off;
+}
 GLib.mkdir_with_parents(`${GLib.get_user_cache_dir()}/ledge`, 0o700);
 GLib.file_set_contents(`${GLib.get_user_cache_dir()}/ledge/place.json`,
     JSON.stringify({zone: GLib.TimeZone.new_local().get_identifier(), at: 0, place: {place: 'Oldtown', lat: 3, lon: 4}}));

@@ -1,6 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {APP_ID} from './config.js';
+import {APP_ID, CONFIG_DIR} from './config.js';
 import {hasSchema, isGnome} from './desktop.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
@@ -28,13 +28,37 @@ export function getShortcut() {
     const list = new Gio.Settings({schema_id: KEYS}).get_strv('custom-keybindings');
     return list.includes(PATH) ? entry().get_string('binding') : '';
 }
+const NOTES = 'org.gnome.desktop.notifications';
+export const canQuiet = isGnome && hasSchema(NOTES);
+const quietFlag = GLib.build_filenamev([CONFIG_DIR, 'data', 'paused-banners']);
+export function setQuiet(on: boolean) {
+    if (!canQuiet)
+        return false;
+    const s = new Gio.Settings({schema_id: NOTES});
+    const ours = GLib.file_test(quietFlag, GLib.FileTest.EXISTS);
+    if (on && !ours && s.get_boolean('show-banners')) {
+        GLib.mkdir_with_parents(GLib.path_get_dirname(quietFlag), 0o700);
+        GLib.file_set_contents(quietFlag, '');
+        s.set_boolean('show-banners', false);
+    } else if (!on && ours) {
+        GLib.unlink(quietFlag);
+        s.set_boolean('show-banners', true);
+    }
+    Gio.Settings.sync();
+    return on && GLib.file_test(quietFlag, GLib.FileTest.EXISTS);
+}
+
+export function useSearchShortcut() {
+    if (getShortcut() && entry().get_string('command') === `${COMMAND} --toggle`)
+        entry().set_string('command', `${COMMAND} --search`);
+}
 export function setShortcut(binding) {
     const keys = new Gio.Settings({schema_id: KEYS});
     const others = keys.get_strv('custom-keybindings').filter(p => p !== PATH);
     const e = entry();
     if (binding) {
         e.set_string('name', 'Ledge');
-        e.set_string('command', `${COMMAND} --toggle`);
+        e.set_string('command', `${COMMAND} --search`);
         e.set_string('binding', binding);
         keys.set_strv('custom-keybindings', [...others, PATH]);
     } else {

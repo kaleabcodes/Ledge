@@ -9,7 +9,7 @@ import {gdkEvent, moveTo, prepare} from './place.js';
 
 const CARD_W = 340, WIDE = {ports: 420, ai: 420}, MAX_H = 640, SEARCH_FROM = 9;
 
-const css = (paper, ink, red, quiet = '.62') => `
+const css = (paper, ink, red, quiet = '.62', amber = '#f0a030') => `
 .qa-window { background: transparent; }
 .qa { background: ${paper}; color: rgb(${ink}); border-radius: 20px; border: 1px solid rgba(${ink},.14); padding: 8px; }
 .qa * { color: inherit; background: none; border: none; box-shadow: none; text-shadow: none; outline-color: rgba(${ink},.6); }
@@ -108,6 +108,8 @@ const css = (paper, ink, red, quiet = '.62') => `
 .qa.panel button.ai .figure { font-size: 17px; font-weight: 600; font-feature-settings: "tnum"; }
 .qa.panel button.ai trough, .qa.panel button.ai progress { min-height: 6px; min-width: 6px; }
 .qa progressbar.warn progress { background: #faa840; }
+.qa .group-name { font-size: 11px; font-weight: 600; margin: 8px 10px 2px; }
+.qa .soon { color: ${amber}; font-size: 12px; font-weight: 600; }
 .qa progressbar.full progress { background: #f56666; }
 .qa.panel .line { min-height: 36px; padding: 0 10px; border-radius: 10px; color: rgb(${ink}); }
 .qa.panel button.line:hover, .qa.panel button.line:focus { background: rgba(${ink},.07); }
@@ -191,7 +193,7 @@ const css = (paper, ink, red, quiet = '.62') => `
 const provider = new Gtk.CssProvider();
 let providerAdded = false;
 export function applyCss(light) {
-    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51', '#c62828', '.74') : css('#262626', '232,232,232', '#ff6b6b')));
+    provider.load_from_data(new TextEncoder().encode(light ? css('#f6f6f6', '51,51,51', '#c62828', '.74', '#b86e00') : css('#262626', '232,232,232', '#ff6b6b')));
     if (!providerAdded)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default()!, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER);
     providerAdded = true;

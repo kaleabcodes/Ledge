@@ -19,7 +19,7 @@ if (!layerWorks()) {
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, checkReached, limitsPath, timer, timerLive} = await import('./cards.js');
+const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, checkReached, limitsPath, timer, timerLive, trackLimits} = await import('./cards.js');
 const {addTray} = await import('./tray.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
@@ -27,7 +27,7 @@ const {Media, clock, shared} = await import('./media.js');
 const {setTheme} = await import('./draw.js');
 const {chosenTheme, coverTheme} = await import('./colors.js');
 const {APP_ID, MAX_PINS, VERSION, loadState, saveState, welcomed} = await import('./config.js');
-const {moveFromQuickAccess, syncClaudeScript} = await import('./system.js');
+const {moveFromQuickAccess, setQuiet, syncClaudeScript, useSearchShortcut} = await import('./system.js');
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const openSettings = (section?: string) => Gio.Subprocess.new(
@@ -83,6 +83,8 @@ let usage: any = null;
 const aiOn = () => tab.visible.some(a => a.type === 'ai');
 function checkLimits() {
     try {
+        if (aiOn())
+            trackLimits(usage);
         if (aiOn() && tab.config.warnings)
             announceLimits(usage);
     } catch (e) {
@@ -144,9 +146,9 @@ async function pollUsage() {
         return;
     usage = result;
     usageState = result ? 'ready' : 'error';
+    checkLimits();
     updateLive();
     panel?.refresh();
-    checkLimits();
 }
 
 let panel: InstanceType<typeof Panel> | null = null;
@@ -161,9 +163,16 @@ function togglePin(id) {
 }
 const clipboardOn = () => tab.config.clipboard;
 const history = new ClipboardHistory({enabled: clipboardOn, keep: () => tab?.config.clipboardKeep ?? true, onChange: () => panel?.refresh()});
-function togglePanel(item: LiveItem | null = null) {
+function togglePanel(item: LiveItem | null = null, search = false) {
     if (panel) {
-        panel.toggle();
+        const closing = panel.closing;
+        if (!search || (!closing && panel.searching))
+            panel.toggle();
+        else {
+            if (closing)
+                panel.toggle();
+            panel._startSearch();
+        }
         return;
     }
     card?.close();
@@ -177,6 +186,8 @@ function togglePanel(item: LiveItem | null = null) {
             tab.setCovered(false);
         }});
     tab.setCovered(true);
+    if (search)
+        panel._startSearch();
 }
 
 const downNow = new Set();
@@ -207,7 +218,7 @@ app.connect('command-line', (_a, cmd) => {
                 cmd.printerr_literal(`--open requires a card name. Choose from ${Object.keys(CARDS).join(', ')}.\n`);
                 return 2;
             }
-        } else if (!['--quit', '--toggle', '--settings', '--try-warning'].includes(args[i])) {
+        } else if (!['--quit', '--toggle', '--search', '--settings', '--try-warning'].includes(args[i])) {
             cmd.printerr_literal(`Unknown argument: ${args[i]}\n`);
             return 2;
         }
@@ -220,6 +231,8 @@ app.connect('command-line', (_a, cmd) => {
         app.hold();
         try {
             moveFromQuickAccess();
+            useSearchShortcut();
+            setQuiet(false);
         } catch (e) {
             logError(e, 'Moving Quick Access settings');
         }
@@ -236,6 +249,7 @@ app.connect('command-line', (_a, cmd) => {
         addTray({onOpen: () => togglePanel(), onSettings: () => openSettings(), onQuit: () => app.quit()})
             .then(t => { tray = t; }).catch(e => logError(e, 'Adding the tray icon'));
         timer.onChange = updateLive;
+        timer.onFocus = on => setQuiet(on && tab.config.focusQuiet);
         media = shared.media = new Media({onChange: () => { applyColors(); updateLive(); panel?.refresh(); }, onTrack: announceSong});
         applyColors();
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
@@ -247,9 +261,9 @@ app.connect('command-line', (_a, cmd) => {
         GLib.mkdir_with_parents(GLib.path_get_dirname(limitsPath), 0o700);
         limitsMonitor = Gio.File.new_for_path(limitsPath).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
         const limitsChanged = () => {
+            checkLimits();
             updateLive();
             panel?.refresh();
-            checkLimits();
         };
         limitsMonitor.connect('changed', limitsChanged);
         const reachedNow = minutes => checkReached(minutes).then(changed => {
@@ -259,6 +273,7 @@ app.connect('command-line', (_a, cmd) => {
         reachedNow(7 * 1440);
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
             reachedNow(5);
+            checkLimits();
             return GLib.SOURCE_CONTINUE;
         });
         let wasEnabled = false;
@@ -296,6 +311,8 @@ app.connect('command-line', (_a, cmd) => {
         tab.announce({icon: 'claude', ms: 6000, title: 'Claude: 8% left', text: 'Week, resets Fri 13:00'});
     if (args.includes('--toggle'))
         togglePanel();
+    if (args.includes('--search'))
+        togglePanel(null, true);
     if (cardType)
         run(tab.config.actions.find(a => a.type === cardType));
     if (args.includes('--settings'))
@@ -303,8 +320,10 @@ app.connect('command-line', (_a, cmd) => {
     return 0;
 });
 app.connect('shutdown', () => {
-    if (tab)
+    if (tab) {
         history.persist();
+        setQuiet(false);
+    }
     history?.stop();
 });
 const GLIB_UNIX: string = 'gi://GLibUnix';

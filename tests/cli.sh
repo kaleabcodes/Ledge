@@ -39,6 +39,8 @@ invalid --open command
 test ! -e "$tmp/ran"
 "$main" --open note
 "$main" --toggle
+"$main" --search
+"$main" --search
 "$main" --quit
 wait "$app_pid"
 app_pid=
