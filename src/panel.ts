@@ -9,7 +9,7 @@ import Cairo from 'cairo';
 import {addClass, applyCss, Card, iconWidget, label, rowText} from './card.js';
 import {baseName, pathOf, searchText, titleOf} from './clipboard.js';
 import {CARDS, glance, readSystem, startTimer, stopTimer, timer, timerLeft} from './cards.js';
-import {MAX_PINS, loadConfig, saveConfig, setWelcomed, welcomed} from './config.js';
+import {DEV, MAX_PINS, ON_HOME, loadConfig, saveConfig, setWelcomed, welcomed} from './config.js';
 import {forecast, iconPath, knownPlace, lastForecast, placeName, whereFor} from './weather.js';
 import Rsvg from 'gi://Rsvg?version=2.0';
 import type {Forecast, WeatherConfig} from './weather.js';
@@ -153,9 +153,9 @@ function weatherIcon(icon: string, size: number) {
     });
     return area;
 }
-let lastView = GLib.getenv('LEDGE_SHOT_VIEW'), lightSky = false;
+let lastView = GLib.getenv('LEDGE_SHOT_VIEW'), lastDev: string | null = null, lightSky = false;
 const glanced = new Map<string, {text: string, at: number}>();
-const HOME = {id: 'home', name: 'Home', icon: 'house'}, MUSIC = {id: 'media', name: 'Music', icon: 'music'};
+const HOME = {id: 'home', name: 'Home', icon: 'house'}, MUSIC = {id: 'media', name: 'Music', icon: 'music'}, DEV_TAB = {id: 'dev', name: 'Dev', icon: 'code'};
 
 type View = {id: string, name: string, icon: string, action?: Action, button?: Gtk.Button, title?: Gtk.Label};
 type Result = {key: string, widget: Gtk.Widget, activate: () => void};
@@ -185,6 +185,7 @@ export class Panel {
     declare info: Action[];
     declare tabs: View[];
     declare bar: Gtk.Box | undefined;
+    declare dev: Action[];
     declare view: View | null;
     declare win: Gtk.Window | null;
     declare content: Gtk.Box;
@@ -233,9 +234,12 @@ export class Panel {
         this.sky = {whereFor, forecast, knownPlace};
         this.info = actions.filter(isCard);
         this._homeGen = 0;
+        this.dev = this.info.filter(a => DEV.includes(a.type));
+        const own = (a: Action) => ({id: a.type, name: a.name, icon: a.icon, action: a});
         this.tabs = only ? [{...MUSIC}]
-            : [{...HOME}, ...this.info.filter(a => a.type !== 'media').map(a => ({id: a.type, name: a.name, icon: a.icon, action: a})),
-                ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : []];
+            : [{...HOME}, ...this.info.filter(a => a.type === 'ai').map(own), ...this.dev.length ? [{...DEV_TAB}] : [],
+                ...clipboardOn ? [{id: 'clipboard', name: 'Clipboard', icon: 'history'}] : [],
+                ...this.info.filter(a => !['ai', 'media', ...DEV, ...ON_HOME].includes(a.type)).map(own)];
         this.view = only ? this.tabs[0] : this.tabs.find(t => t.id === lastView) ?? this.tabs[0] ?? null;
         this.query = '';
         this.rows = new Map();
@@ -575,6 +579,8 @@ export class Panel {
             this._tools();
         else if (view.id === 'home')
             this._home();
+        else if (view.id === 'dev')
+            this._devView(startTab, target);
         else if (view.id === 'media') {
             if (!this.only)
                 this._backHome('Home');
@@ -606,6 +612,36 @@ export class Panel {
             this.focusTargets.get(key)?.grab_focus();
         else if (focus && (this.tabs.some(t => t.button === focus) || focus === this.search || focus === this.closer))
             focus.grab_focus();
+    }
+
+    _devView(startTab = null, target = null) {
+        const current = this.dev.find(a => a.type === lastDev) ?? this.dev[0];
+        lastDev = current.type;
+        if (this.dev.length > 1) {
+            const chips = addClass(new Gtk.Box({spacing: 4}), 'chips', 'tight', 'dev-sections');
+            for (const a of this.dev) {
+                const b = addClass(new Gtk.Button({relief: Gtk.ReliefStyle.NONE, tooltip_text: a.name}), ...a === current ? ['on'] : []);
+                const inside = new Gtk.Box({spacing: 6});
+                inside.add(iconWidget(a.icon, 14, 16));
+                if (a === current || this.dev.length <= 3)
+                    inside.add(label(a.name));
+                b.add(inside);
+                b.connect('clicked', () => this.showAction(a));
+                this.focusTargets.set(`dev:${a.type}`, b);
+                chips.add(b);
+            }
+            this.area.add(chips);
+        }
+        this._card(current, startTab, target);
+    }
+
+    showAction(a: Action, startTab = null, target = null) {
+        if (DEV.includes(a.type)) {
+            lastDev = a.type;
+            return this._show(this.tabs.find(t => t.id === 'dev') ?? null, startTab, target);
+        }
+        const view = this.tabs.find(t => t.action === a) ?? {id: a.type, name: a.name, icon: a.icon, action: a};
+        this._show(view, startTab, target);
     }
 
     _say(text, action: [string, () => void] | null = null) {
@@ -646,9 +682,9 @@ export class Panel {
             actions.add(configure);
             const projects = new Gtk.Button({label: 'Open Projects'});
             projects.connect('clicked', () => {
-                const tab = this.tabs.find(t => t.id === 'projects');
-                if (tab)
-                    this._show(tab);
+                const projects = this.dev.find(a => a.type === 'projects');
+                if (projects)
+                    this.showAction(projects);
                 else {
                     this.destroy();
                     this.openProjects?.();
@@ -723,7 +759,7 @@ export class Panel {
         const gen = this._homeGen, p = this.media?.current;
         const song = p && this.info.some(a => a.type === 'media') ? p : null;
         const aiOn = this.info.some(a => a.type === 'ai');
-        const features = this.info.filter(a => !['ai', 'media'].includes(a.type)).slice(0, 4);
+        const features = this.info.filter(a => !['ai', 'media', ...ON_HOME].includes(a.type)).slice(0, 4);
         const box = addClass(vbox(8), 'home');
         this.area.add(box);
         box.add(welcomed() ? this._topRow(gen) : this._welcome());
@@ -900,13 +936,7 @@ export class Panel {
                 update();
         });
         b.connect('clicked', () => {
-            const tab = this.tabs.find(t => t.id === 'system');
-            if (tab) {
-                this._show(tab);
-            } else {
-                this.close();
-                this.run?.({name: 'System', type: 'system', value: '', icon: 'cpu', enabled: true});
-            }
+            this.showAction(this.actions.find(a => a.type === 'system') ?? {name: 'System', type: 'system', value: '', icon: 'cpu', enabled: true});
         });
         this.focusTargets.set('system', b);
         return b;
@@ -1085,7 +1115,7 @@ export class Panel {
     }
 
     _openFeature(a) {
-        return () => this._show(this.tabs.find(t => t.action === a));
+        return () => this.showAction(a);
     }
 
     _glanceCard(features, gen) {
@@ -1585,10 +1615,9 @@ export class Panel {
             CARDS[a.type](a.value).then(data => {
                 if (pending !== this.loadingRows)
                     return;
-                const view = this.tabs.find(t => t.action === a);
                 const rows = (data.sections ?? []).flatMap(section => section.rows.filter(r => r.run || r.ports).map(r => ({
                     ...r, key: JSON.stringify([a.type, r.id ?? r.title, section.title]),
-                    ...r.run ? {} : {here: true, run: () => this._show(view, section.tab, r.id)},
+                    ...r.run ? {} : {here: true, run: () => this.showAction(a, section.tab, r.id)},
                 })));
                 this.rows.set(a, rows);
             }).catch(() => {

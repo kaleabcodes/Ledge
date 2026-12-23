@@ -7,7 +7,7 @@ import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import Cairo from 'cairo';
-import {AI_SHOW, APP_ID, EDITORS, VERSION, MAX_ACTIONS, MAX_SIZE_PERCENT, MIN_SIZE_PERCENT, PROVIDERS, SIDES, TYPES, islandScale, loadConfig, saveConfig, loadState, saveState, setWelcomed} from './config.js';
+import {AI_SHOW, APP_ID, DEV, EDITORS, ON_HOME, VERSION, MAX_QUICK, MAX_SIZE_PERCENT, MIN_SIZE_PERCENT, PROVIDERS, SIDES, TYPES, islandScale, loadConfig, saveConfig, loadState, saveState, setWelcomed} from './config.js';
 import {ICONS, paintIcon} from './icons.js';
 import {chosenTheme, PRESETS, rgb, toHex} from './colors.js';
 import {draw, hubSpot, setTheme} from './draw.js';
@@ -217,7 +217,7 @@ switch:checked > slider { background: ${paper}; }
     const win = new Adw.ApplicationWindow({application: app, title: 'Ledge Settings', default_width: 980, default_height: 680,
         width_request: 360, height_request: 400});
 
-    const shown = () => config.actions.filter(a => a.enabled);
+    const shown = () => config.actions.filter(a => a.enabled && !TYPES[a.type].card);
     const island = new Adw.PreferencesGroup({title: 'Island'});
     const sideRow = new Adw.ComboRow({title: 'Screen edge', subtitle: 'You can also drag the island to another edge',
         model: Gtk.StringList.new(['Left edge', 'Right edge', 'Top edge']), selected: SIDES.indexOf(loadState().side)});
@@ -231,7 +231,8 @@ switch:checked > slider { background: ${paper}; }
     const shortcutGroup = new Adw.PreferencesGroup({title: 'Keyboard'});
     style.connect('notify::dark', restyle);
 
-    const onTab = new Adw.PreferencesGroup({title: 'Feature tabs'});
+    const onTab = new Adw.PreferencesGroup({title: 'Panel tabs', description: 'Home is always first; Music shows on Home while a song plays'});
+    const devGroup = new Adw.PreferencesGroup({title: 'Dev tab', description: 'Each one you switch on is a section in the Dev tab'});
     const quick = new Adw.PreferencesGroup({title: 'Quick actions', description: 'Buttons along the bottom of the panel'});
     const projectsGroup = new Adw.PreferencesGroup({title: 'Projects'});
     const addAction = () => editAction(win, {name: '', type: 'app', value: '', icon: 'star'}, (a, old) => {
@@ -239,7 +240,7 @@ switch:checked > slider { background: ${paper}; }
             old.enabled = false;
         config.actions.unshift({...a, enabled: true});
         changed();
-    }, shown().length >= MAX_ACTIONS ? shown() : []);
+    }, shown().length >= MAX_QUICK ? shown() : []);
     const noQuick = new Adw.ActionRow({title: 'No quick actions yet', subtitle: 'Open an app, a folder or a link, or run a command'});
     const addFirst = new Gtk.Button({label: 'Add', valign: Gtk.Align.CENTER});
     addFirst.connect('clicked', addAction);
@@ -249,7 +250,8 @@ switch:checked > slider { background: ${paper}; }
     quick.header_suffix = iconButton('plus', 'Add a quick action', addAction);
     let rows: [Adw.PreferencesGroup, Gtk.Widget][] = [];
     let dragged: Action | null = null;
-    const sameKind = (x: Action, y: Action) => Boolean(TYPES[x.type].card) === Boolean(TYPES[y.type].card);
+    const kind = (a: Action) => DEV.includes(a.type) ? 'dev' : TYPES[a.type].card ? 'tab' : 'quick';
+    const sameKind = (x: Action, y: Action) => kind(x) === kind(y);
     const placeAt = (a: Action, target: Action) => {
         const from = config.actions.indexOf(a), to = config.actions.indexOf(target);
         config.actions.splice(from, 1);
@@ -306,7 +308,7 @@ switch:checked > slider { background: ${paper}; }
             css_classes: ['flat'], tooltip_text: 'More'});
         more.update_property([Gtk.AccessibleProperty.LABEL], [`More for ${a.name}`]);
         row.add_suffix(more);
-        const full = !a.enabled && shown().length >= MAX_ACTIONS;
+        const full = !a.enabled && kind(a) === 'quick' && shown().length >= MAX_QUICK;
         if (full) {
             row.add_suffix(iconButton('plus', 'Replace an item in the panel', () =>
                 editAction(win, a, (edited, old) => {
@@ -331,14 +333,15 @@ switch:checked > slider { background: ${paper}; }
         rows.forEach(([g, r]) => g.remove(r));
         const inGroup = (group: Adw.PreferencesGroup, list: Action[]) =>
             list.map((a, i): [Adw.PreferencesGroup, Gtk.Widget] => [group, makeRow(a, i, list)]);
-        const cards = config.actions.filter(a => TYPES[a.type].card), quicks = config.actions.filter(a => !TYPES[a.type].card);
+        const visible = config.actions.filter(a => !ON_HOME.includes(a.type));
+        const tabs = visible.filter(a => kind(a) === 'tab'), devs = visible.filter(a => kind(a) === 'dev'), quicks = visible.filter(a => kind(a) === 'quick');
         const on = (l: Action[]) => l.filter(a => a.enabled), off = (l: Action[]) => l.filter(a => !a.enabled);
-        onTab.description = `${shown().length} of ${MAX_ACTIONS} places in the panel used, quick actions included`;
-        rows = [...inGroup(onTab, on(cards)), ...off(cards).map((a): [Adw.PreferencesGroup, Gtk.Widget] => [onTab, makeRow(a, 0, [a])]),
-            ...inGroup(quick, on(quicks)), ...off(quicks).map((a): [Adw.PreferencesGroup, Gtk.Widget] => [quick, makeRow(a, 0, [a])])];
+        const group = (g: Adw.PreferencesGroup, l: Action[]) => [...inGroup(g, on(l)), ...off(l).map((a): [Adw.PreferencesGroup, Gtk.Widget] => [g, makeRow(a, 0, [a])])];
+        quick.description = `Buttons along the bottom of the panel, ${shown().length} of ${MAX_QUICK} used`;
+        rows = [...group(onTab, tabs), ...group(devGroup, devs), ...group(quick, quicks)];
         rows.forEach(([g, r]) => g.add(r));
         noQuick.visible = quicks.length === 0;
-        projectsGroup.visible = cards.some(a => a.type === 'projects');
+        projectsGroup.visible = devs.some(a => a.type === 'projects');
     };
     refresh();
 
@@ -644,7 +647,8 @@ switch:checked > slider { background: ${paper}; }
     aboutGroup.add(welcomeRow);
 
     const SECTIONS: [string, string, string, Gtk.Widget[]][] = [
-        ['features', 'Features', 'layout-grid', [onTab, quick, projectsGroup]],
+        ['features', 'Features', 'layout-grid', [onTab, quick]],
+        ['dev', 'Dev', 'code', [devGroup, projectsGroup]],
         ['appearance', 'Appearance', 'palette', [island, colorGroup]],
         ['behavior', 'Behavior', 'zap', [look, shortcutGroup]],
         ['media', 'Music and clipboard', 'music', [musicGroup, clipGroup]],
@@ -725,7 +729,7 @@ app.connect('activate', () => {
 });
 app.connect('command-line', (_app, cmd) => {
     app.activate();
-    const section = ['features', 'appearance', 'behavior', 'media', 'ai', 'weather', 'about'].find(id => cmd.get_arguments().includes(id));
+    const section = ['features', 'dev', 'appearance', 'behavior', 'media', 'ai', 'weather', 'about'].find(id => cmd.get_arguments().includes(id));
     if (section)
         opened.showSection?.(section);
     if (cmd.get_arguments().includes('providers')) {

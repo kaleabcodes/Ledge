@@ -59,8 +59,16 @@ for (const [mood, pose] of Object.entries({idle: {lookX: 0.5, lookY: -0.5}, hove
 
 const all = loadConfig().actions;
 const defaults = all.filter(x => x.enabled);
-check('all 10 cards are listed once', new Set(all.map(x => x.type)).size === all.length && all.length === 13);
-check('3 default actions', defaults.length === 3);
+check('every feature is listed once', new Set(all.map(x => x.type)).size === all.length && all.length === 11);
+check('AI, Projects, Ports and Git are on by default', defaults.map(x => x.type).join() === 'ai,projects,ports,git');
+{
+    const quick = n => ({name: `App ${n}`, type: 'app', value: 'x', icon: 'star'});
+    const many = [...all.map(x => ({...x, enabled: true})), ...[1, 2, 3, 4, 5, 6, 7].map(quick)];
+    saveConfig({actions: many});
+    const kept = loadConfig().actions.filter(x => x.enabled);
+    check('every feature can be on, and quick actions stop at six', kept.filter(x => x.type === 'app').length === 6 && kept.length === 11 + 6);
+    saveConfig({actions: all});
+}
 const claude = {icon: 'claude', text: '80%', progress: 0.8}, codex = {icon: 'codex', text: '67%', progress: 0.67};
 const note = {icon: 'activity', title: 'Server down', text: 'https://a-very-long-address.example.com/x'};
 for (const side of ['left', 'right', 'top']) {

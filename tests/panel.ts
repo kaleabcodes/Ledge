@@ -58,6 +58,7 @@ const panelOptions = {area: screen, side: 'right' as const, scale: 1, centerX: 1
     onSettings: section => { providerPage = section; }, onClosed() {}};
 let p = new Panel(panelOptions);
 const show = id => p._show(p.tabs.find(t => t.id === id));
+const inDev = (panel: Panel, type: string) => panel.view?.id === 'dev' && panel.card?.action?.type === type;
 const featureKeys = (panel: Panel) => [...panel.focusTargets.keys()].filter(key => key.startsWith('glance:')).join();
 const inTopRow = (w: Gtk.Widget) => {
     for (let x = w.get_parent(); x; x = x.get_parent())
@@ -69,6 +70,14 @@ const homeCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_
 const topCards = (panel: Panel) => widgets(panel.area).filter(w => w.get_style_context().has_class('home-card') && inTopRow(w));
 const hasThinBar = (root: Gtk.Widget) => widgets(root).some(w => w instanceof Gtk.DrawingArea && w.height_request === 4);
 check(p.tabs[0].id === 'home' && p.view === p.tabs[0], 'Home is the first tab and opens by default');
+check(p.tabs.map(t => t.id).join() === 'home,ai,dev,clipboard', 'the dev features share one Dev tab');
+show('dev');
+check(['projects', 'ports', 'git', 'docker'].every(type => p.focusTargets.has(`dev:${type}`)) && inDev(p, 'projects'),
+    'the Dev tab has a chip for each section and opens the first');
+press(p.focusTargets.get('dev:git'));
+check(inDev(p, 'git') && p.focusTargets.get('dev:git')?.get_style_context().has_class('on'), 'a chip switches the Dev section');
+press(p.focusTargets.get('dev:projects'));
+show('home');
 check(p.box.width === 600, 'the main panel is 600 px wide');
 check(!p.tabs.some(t => t.id === 'media'), 'Music has no tab when enabled');
 check(labels().includes('Checking AI usage…'), 'Home shows the AI scan loading state');
@@ -210,7 +219,7 @@ const idleCards = homeCards(p), idleAiCard = idleCards.find(card => p.focusTarge
     featureCard = p.focusTargets.get('glance:projects')?.get_parent(), idleRow = idleAiCard?.get_parent();
 check(!p.focusTargets.has('song') && idleCards.length === 2 && idleCards.includes(featureCard) && idleAiCard !== featureCard &&
     idleRow instanceof Gtk.Box && idleRow.orientation === Gtk.Orientation.HORIZONTAL && idleRow === featureCard.get_parent() &&
-    featureCard instanceof Gtk.Box && featureCard.get_children().length === 3 && featureKeys(p) === 'glance:projects,glance:ports,glance:docker',
+    featureCard instanceof Gtk.Box && featureCard.get_children().length === 3 && featureKeys(p) === 'glance:projects,glance:ports,glance:git',
     'Home puts AI limits beside three feature rows when there is no song');
 check(labels().includes('Resets in 1 h 15 min'), 'Home shows when the AI limit resets under its bar');
 await wait();
@@ -220,14 +229,14 @@ check(projectRow?.get_parent() === featureCard && projectRow.tooltip_text === 'O
     'Home fills the Projects row asynchronously');
 check(hasNoRecentCopies(), 'Home omits Recent copies when there is no song');
 press(button('Open Projects'));
-check(p.view.id === 'projects', 'a Home feature row opens its panel tab');
+check(inDev(p, 'projects'), 'a Home feature row opens its section of the Dev tab');
 show('ai');
 check(labels().includes('Checking usage…'), 'AI scan has a loading state');
 state = 'ready';
 p.refresh();
 check(button('Configure AI providers') && button('Open Projects'), 'empty AI view offers two ways forward');
 button('Open Projects').clicked();
-check(p.view.id === 'projects', 'Projects opens inside the panel');
+check(inDev(p, 'projects'), 'Projects opens inside the panel');
 show('ai');
 rows = [{icon: 'codex', title: 'Codex', value: '3%', caption: 'week'}];
 p.refresh();
@@ -259,7 +268,7 @@ p._selectResult(0);
 p.search.emit('activate');
 await wait();
 const portRow = p.card?.groups?.flatMap(group => group.rows).find(row => row.id === 'db1')?.widget;
-check(p.view.id === 'ports' && p.card.tab === 'db' && portRow?.visible &&
+check(inDev(p, 'ports') && p.card.tab === 'db' && portRow?.visible &&
     portRow.get_style_context().has_class('selected') && p.win?.get_focus() === portRow,
     'Enter reveals and focuses the matching port row');
 show('clipboard');
@@ -344,7 +353,7 @@ Gtk.Settings.get_default()!.gtk_enable_animations = false;
 const still = new Panel({...panelOptions, actions: actions.filter(a => a.type !== 'ai'), clipboardOn: false});
 const stillCards = homeCards(still), [stillCard] = stillCards;
 check(stillCards.length === 1 && stillCard instanceof Gtk.Box && stillCard.get_children().length === 4 &&
-    featureKeys(still) === 'glance:projects,glance:ports,glance:docker,glance:git',
+    featureKeys(still) === 'glance:projects,glance:ports,glance:git,glance:docker',
     'Home shows a single card with four feature rows when AI is off and there is no song');
 still.win.emit('focus-in-event', focusEvent);
 still.win.emit('focus-out-event', focusEvent);
@@ -394,8 +403,9 @@ for (const side of ['top', 'right'] as const) {
     const full = box.full;
     check(panel.view.id === 'home' && box.width === box.max && box.max === 600,
         `${side}: Home uses the full 600 px panel width`);
-    press(panel.tabs.find(t => t.id === 'projects')?.button);
-    check(panel.view.id === 'projects' && box.width === 470 && panel.win.width_request === full,
+    press(panel.tabs.find(t => t.id === 'dev')?.button);
+    press(panel.focusTargets.get('dev:projects'));
+    check(inDev(panel, 'projects') && box.width === 470 && panel.win.width_request === full,
         `${side}: Projects narrows to 470 px while the window keeps its full width`);
     check(content.margin_start === box.left + 14 && content.margin_end === full - box.left - box.width + 14,
         `${side}: content margins match the narrowed panel`);

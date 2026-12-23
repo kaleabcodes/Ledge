@@ -17,7 +17,9 @@ if (!GLib.getenv('LEDGE_CONFIG_DIR')) {
         }
     }
 }
-export const MAX_ACTIONS = 6;
+export const MAX_QUICK = 6;
+export const DEV = ['projects', 'ports', 'docker', 'git', 'github', 'servers'];
+export const ON_HOME = ['timer', 'system'];
 export const CONFIG_DIR = GLib.getenv('LEDGE_CONFIG_DIR') ??
     GLib.build_filenamev([GLib.get_user_config_dir(), 'ledge']);
 
@@ -71,9 +73,7 @@ function projectsDir() {
 function defaultActions() {
     const card = type => ({name: TYPES[type].name, type, value: TYPES[type].value === 'Folder' ? projectsDir() : '', icon: TYPES[type].icon});
     return [
-        card('ai'), card('projects'), card('ports'),
-        {name: 'Screenshot', type: 'screenshot', icon: 'camera', enabled: false},
-        {name: 'Dark mode', type: 'darkmode', icon: 'moon', enabled: false},
+        card('ai'), card('projects'), card('ports'), card('git'),
     ];
 }
 
@@ -102,9 +102,9 @@ function cleanList(raw) {
         if (t.card && !seen.has(type))
             list.push({name: t.name, type, value: t.value === 'Folder' ? projectsDir() : '', icon: t.icon, enabled: false});
     }
-    let on = 0;
+    let quick = 0;
     for (const a of list)
-        a.enabled = a.enabled && ++on <= MAX_ACTIONS;
+        a.enabled = a.enabled && (Boolean(TYPES[a.type].card) || ++quick <= MAX_QUICK);
     return list;
 }
 

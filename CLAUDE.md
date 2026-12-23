@@ -58,7 +58,7 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 - `tab.ts` (the island window) and `panel.ts` (the panel window; its background comes from `drawPanel`, its contents are GTK widgets) only animate state into it.
 - Colour themes come from `colors.ts`, either the soft greys or colours from a song cover, and are set globally with `setTheme`.
 
-**Cards are data.** `CARDS` in `src/cards.ts` maps each type to `load()`, which returns `{sections, blocks, note}`. `card.ts` (a card on its own) and `panel.ts` (a tab) render that same structure. To add a feature, add a `TYPES` entry in `config.ts` and a `CARDS` entry, then give it a switch in `settings.ts`.
+**Cards are data.** `CARDS` in `src/cards.ts` maps each type to `load()`, which returns `{sections, blocks, note}`. `card.ts` (a card on its own) and `panel.ts` (a tab) render that same structure. To add a feature, add a `TYPES` entry in `config.ts` and a `CARDS` entry, then give it a switch in `settings.ts`. The panel's tabs are Home, AI, Dev, Clipboard and any other card; the types in `DEV` (`config.ts`) are sections of the one Dev tab, and `ON_HOME` (timer, system) live as Home cards with no tab. Only quick actions are capped (`MAX_QUICK`).
 
 **Live items on the closed island** are `{icon, text, progress?}` (up to `MAX_PINS`). `aiLive()` builds them for the AI tools, and `main.ts` `updateLive()` adds music and the timer. Short messages, such as limit warnings and new songs, go through `tab.announce(note)`.
 
