@@ -44,6 +44,15 @@ const check = (name: string, ok: unknown, info: unknown = '') => { print(ok ? 'o
     (win as any).get_screen = () => ({is_composited: () => true, get_rgba_visual: () => null});
     shapeToPaint(win, paint, corner);
     check('a window that cannot be transparent is cut like one without a compositor', shapes.length === 3 && shapes[2]?.join() === '1,0,0', JSON.stringify(shapes));
+    const small = cr => { cr.arc(50, 50, 10, 0, 7); cr.fill(); };
+    const big = {paint: cr => { cr.rectangle(0, 0, 100, 100); cr.fill(); }, state: 'open'};
+    (win as any).get_screen = () => ({is_composited: () => true, get_rgba_visual: () => visual});
+    for (const t of ['0.2', '0.5', '0.8'])
+        shapeToPaint(win, small, () => null, t, big);
+    check('while it animates on a compositor the window is cut once, to its open shape', shapes.length === 4 && shapes[3]?.join() === '1,1,1', JSON.stringify(shapes));
+    (win as any).get_screen = () => ({is_composited: () => false, get_rgba_visual: () => visual});
+    shapeToPaint(win, small, () => null, '0.9', big);
+    check('without a compositor every frame is still cut to what it paints', shapes.length === 5 && shapes[4]?.join() === '1,0,0', JSON.stringify(shapes));
     (win as any).get_screen = () => real;
     win.destroy();
 }

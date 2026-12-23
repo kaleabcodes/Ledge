@@ -14,6 +14,10 @@ Gtk.init(null);
 Gtk.Settings.get_default()!.gtk_enable_animations = true;
 const check = (ok, message) => { if (!ok) throw new Error(message); print('ok', message); };
 const wait = (ms = 40) => new Promise<void>(resolve => GLib.timeout_add(0, ms, () => { resolve(); return false; }));
+const until = async (ready: () => unknown, ms = 3000) => {
+    for (const end = Date.now() + ms; !ready() && Date.now() < end;)
+        await wait(5);
+};
 function widgets(root) {
     return [root, ...(root.get_children?.() ?? []).flatMap(widgets)];
 }
@@ -383,12 +387,12 @@ await wait(1000);
 m.win.emit('focus-in-event', focusEvent);
 m.win.emit('focus-out-event', focusEvent);
 check(m.closing, 'focus loss after opening closes the panel');
-await wait(100);
+await until(() => m.t < 1);
 const closingAt = m.t;
 check(closingAt > 0 && closingAt < 1, 'close is still in progress');
 m.toggle();
 check(!m.closing && m.t === closingAt, 'reopen starts at the current animation position');
-await wait(500);
+await until(() => m.t === 1 && m.content.opacity === 1);
 check(m.win && m.t === 1 && m.content.opacity === 1, 'reversed animation fully reopens');
 Gtk.Settings.get_default()!.gtk_enable_animations = false;
 m.close();

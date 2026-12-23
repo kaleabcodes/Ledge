@@ -70,7 +70,8 @@ function paintedRegion(w: number, h: number, paint: (cr: Cairo.Context) => void,
     return region;
 }
 
-export function shapeToPaint(win: Gtk.Window, paint: (cr: Cairo.Context) => void, input: () => Cairo.Region | null = () => null, state = '') {
+export function shapeToPaint(win: Gtk.Window, paint: (cr: Cairo.Context) => void, input: () => Cairo.Region | null = () => null, state = '',
+    settled: {paint: (cr: Cairo.Context) => void, state: string} | null = null) {
     if (LAYER)
         return;
     const w = win.get_allocated_width(), h = win.get_allocated_height();
@@ -78,6 +79,8 @@ export function shapeToPaint(win: Gtk.Window, paint: (cr: Cairo.Context) => void
         return;
     const screen = win.get_screen(), visual = win.get_visual();
     const clear = screen.is_composited() && visual !== null && visual === screen.get_rgba_visual();
+    if (clear && settled)
+        ({paint, state} = settled);
     const ask = state && `${clear} ${w} ${h} ${state}`;
     if (ask && asked.get(win) === ask)
         return;

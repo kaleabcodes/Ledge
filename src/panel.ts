@@ -269,10 +269,14 @@ export class Panel {
             return {side, items, from: this.box.from, edge: full, ...shape, t: this.t, scale};
         };
         const paint = cr => drawPanel(cr, {...shapeNow(), light});
+        const open = {paint: cr => drawPanel(cr, {...shapeNow(), t: 1, light}), get state() {
+            const s = shapeNow();
+            return `open ${s.centre} ${s.depth} ${s.length} ${s.from}`;
+        }};
         followCompositor(win);
         win.connect('draw', (_w, cr) => {
             const s = shapeNow();
-            shapeToPaint(win, paint, () => null, `${s.t} ${s.centre} ${s.depth} ${s.length} ${s.from}`);
+            shapeToPaint(win, paint, () => null, `${s.t} ${s.centre} ${s.depth} ${s.length} ${s.from}`, open);
             paint(cr);
             if (this.t < 1)
                 clipPanel(cr, shapeNow());
