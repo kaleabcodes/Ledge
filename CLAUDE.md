@@ -64,6 +64,8 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 
 **Packaging.** The `Makefile`'s `install` target is the single file layout; `build-deb.sh`, `ledge.spec` and `arch/PKGBUILD` all call it, on `build/src` (rpm and Arch from the `make dist` tarball, which includes it). A new `.ts` file under `src/` is compiled and installed automatically. Release files are named by version (`ledge_<v>_all.deb`, `ledge-<v>-1.noarch.rpm`, `ledge-<v>-1-any.pkg.tar.zst`, `ledge-<v>.tar.gz`), and the AppStream file lists each release.
 
+**Updates.** Settings → About checks GitHub only when clicked (`src/update.ts`): it downloads the package for the system's package manager, checks it against the release's `SHA256SUMS` and installs it with `pkexec`; the island then restarts itself (`watchUpdates`).
+
 **Rename migration.** `config.ts` (moving folders at import) and `system.ts` `moveFromQuickAccess()` (autostart, keybinding path and Claude statusLine path) move a Quick Access install over to Ledge. `config.ts` skips this when `LEDGE_CONFIG_DIR` is set, so tests never touch real folders.
 
 ## Test and screenshot hooks

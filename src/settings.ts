@@ -12,6 +12,7 @@ import {ICONS, paintIcon} from './icons.js';
 import {chosenTheme, PRESETS, rgb, toHex} from './colors.js';
 import {draw, hubSpot, setTheme} from './draw.js';
 import {placement} from './desktop.js';
+import {RELEASES, canUpdate, installVersion, latestVersion, newer} from './update.js';
 import {COMMAND, canQuiet, getAutostart, setAutostart, canSetShortcut, getShortcut, setShortcut} from './system.js';
 import type {Action} from './config.js';
 import {findPlace, zoneCity} from './weather.js';
@@ -621,6 +622,48 @@ switch:checked > slider { background: ${paper}; }
     const aboutGroup = new Adw.PreferencesGroup({title: 'Ledge', description: 'Your dev status, on the edge of the screen'});
     const version = VERSION.startsWith('@') ? 'Development build' : VERSION;
     aboutGroup.add(new Adw.ActionRow({title: 'Version', subtitle: version}));
+    const updateRow = new Adw.ActionRow({title: 'Updates', subtitle: 'Checks GitHub for a newer version, only when you click'});
+    const updateButton = new Gtk.Button({valign: Gtk.Align.CENTER,
+        child: new Adw.ButtonContent({icon_name: 'software-update-available-symbolic', label: 'Check'})});
+    const updateText = (label: string) => { (updateButton.child as Adw.ButtonContent).label = label; };
+    let available: string | null = null;
+    const relaunch = () => {
+        Gio.Subprocess.new(['sh', '-c', 'sleep 1; exec "$0" -m "$1" about', 'gjs', GLib.build_filenamev([GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), 'settings.js'])],
+            Gio.SubprocessFlags.NONE);
+        win.close();
+    };
+    updateButton.connect('clicked', () => {
+        updateRow.remove_css_class('error');
+        if (available && !canUpdate()) {
+            Gtk.show_uri(win, `${RELEASES}/tag/v${available}`, Gdk.CURRENT_TIME);
+            return;
+        }
+        updateButton.sensitive = false;
+        const target = available;
+        const job = target
+            ? installVersion(target, text => { updateRow.subtitle = text; }).then(() => {
+                updateRow.subtitle = `Updated to ${target}. Reopening Settings…`;
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => { relaunch(); return GLib.SOURCE_REMOVE; });
+            })
+            : (updateRow.subtitle = 'Checking…', latestVersion().then(latest => {
+                if (!VERSION.startsWith('@') && newer(latest, VERSION)) {
+                    available = latest;
+                    updateRow.subtitle = canUpdate() ? `Ledge ${latest} is available` : `Ledge ${latest} is available. Install it with your package manager`;
+                    updateText(canUpdate() ? 'Update' : 'Download');
+                    updateButton.add_css_class('suggested-action');
+                } else {
+                    updateRow.subtitle = `You have the latest version, ${latest}`;
+                }
+                updateButton.sensitive = true;
+            }));
+        job.catch(e => {
+            updateRow.subtitle = `${target ? 'Could not update' : 'Could not check'}: ${e.message}`;
+            updateRow.add_css_class('error');
+            updateButton.sensitive = true;
+        });
+    });
+    updateRow.add_suffix(updateButton);
+    aboutGroup.add(updateRow);
     const report = () => [`Ledge ${version}`, GLib.get_os_info('PRETTY_NAME') ?? 'Unknown Linux',
         `Desktop: ${GLib.getenv('XDG_CURRENT_DESKTOP') ?? 'unknown'}`, `Session: ${GLib.getenv('XDG_SESSION_TYPE') ?? 'unknown'}`,
         `Placement: ${placement}`, `GTK ${Gtk.MAJOR_VERSION}.${Gtk.MINOR_VERSION}.${Gtk.MICRO_VERSION}, ` +

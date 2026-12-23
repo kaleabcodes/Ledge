@@ -38,7 +38,7 @@ Ledge is a small island on the edge of your Linux desktop. It shows how close yo
 curl -fsSL https://raw.githubusercontent.com/kaleabcodes/ledge/main/install.sh | sh
 ```
 
-The same command updates Ledge. It picks the right package for your system, checks it, installs it and restarts Ledge.
+To update, open Settings → About and click **Check**, then **Update**. Ledge downloads the right package, checks it against the release's SHA256SUMS, asks for your password and restarts. The command above updates it too.
 
 Works on Ubuntu 25.04+, Debian 13+, Fedora 42+, openSUSE Tumbleweed and Arch, with GNOME, KDE Plasma, Hyprland, Sway and X11 desktops.
 
@@ -91,6 +91,7 @@ Ledge has no account, analytics or telemetry, and it reads everything from your 
 
 - **Weather**, once you turn it on: your city goes to [open-meteo.com](https://open-meteo.com), at most every 30 minutes.
 - **Lyrics**, when you open them: the song title and artist go to [lrclib.net](https://lrclib.net).
+- **Updates**, when you click Check in Settings → About: Ledge asks GitHub for the latest version, and downloads it from GitHub only if you click Update.
 - **Cursor**, once you turn it on: your Cursor login token goes to Cursor's server, at most every 15 minutes, and is never saved.
 
 AI usage is counted from local logs; Ledge reads token counts and limits, never your prompts. Clipboard history skips copies that password managers mark as secret.
