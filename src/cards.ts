@@ -4,6 +4,7 @@ import {CONFIG_DIR, MAX_PINS, PROVIDERS} from './config.js';
 import {KINDS, listenerUrl, listOwners, parseSockets} from './ports.js';
 import {folder, island, notify, openEditor, openTerminal, openUri} from './actions.js';
 import {clock, shared} from './media.js';
+import {accountHash, codexReading} from './limits.js';
 
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const base = p => GLib.path_get_basename(p);
@@ -146,6 +147,65 @@ const PLACES = {
     opencode: `${GLib.get_user_data_dir()}/opencode/opencode.db`,
     copilot: `${home}/.copilot/session-store.db`,
 };
+const CODEX_HOME = GLib.getenv('CODEX_HOME') ?? `${home}/.codex`;
+const claudeConf = () => [`${GLib.getenv('CLAUDE_CONFIG_DIR') ?? home}/.claude.json`, `${home}/.claude.json`]
+    .find(p => GLib.file_test(p, GLib.FileTest.EXISTS)) ?? `${home}/.claude.json`;
+export const accountFiles = () => ({claude: claudeConf(), codex: `${CODEX_HOME}/auth.json`});
+type Account = {account: string, since: number};
+const accountsPath = GLib.build_filenamev([CONFIG_DIR, 'data', 'accounts.json']);
+export const accounts: Record<string, Account> = (() => {
+    try {
+        return JSON.parse(readText(accountsPath)) ?? {};
+    } catch {
+        return {};
+    }
+})();
+export function noteAccount(tool: string, account: string, now = Date.now() / 1000, into = accounts) {
+    const old = into[tool];
+    if (!account || old?.account === account)
+        return false;
+    into[tool] = {account, since: old ? now : 0};
+    return true;
+}
+export async function checkAccounts() {
+    const files = accountFiles(), changed: string[] = [];
+    const ask = {claude: '.oauthAccount.accountUuid // empty', codex: '.tokens.account_id // empty'};
+    for (const [tool, query] of Object.entries(ask)) {
+        if (!GLib.file_test(files[tool], GLib.FileTest.EXISTS))
+            continue;
+        const id = await exec(['jq', '-r', query, files[tool]], {timeout: 10}).catch(() => null);
+        if (id !== null && noteAccount(tool, accountHash(id.trim())))
+            changed.push(tool);
+    }
+    if (changed.length) {
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(accountsPath), 0o700);
+            GLib.file_set_contents(accountsPath, JSON.stringify(accounts));
+        } catch (e) {
+            logError(e, 'Saving accounts');
+        }
+    }
+    return changed;
+}
+export async function freshCodex(usage) {
+    const since = (accounts.codex?.since ?? 0) * 1000;
+    if (!usage?.codex || !aiIds().includes('codex') || !GLib.file_test(PLACES.codex, GLib.FileTest.IS_DIR))
+        return false;
+    const out = await exec(['find', PLACES.codex, '-name', '*.jsonl', '-mmin', '-10',
+        '-exec', 'grep', '-ahF', '"token_count"', '{}', '+'], {timeout: 30}).catch(() => '');
+    const limits = {...usage.codex.limits ?? {}};
+    let changed = false;
+    for (const line of out.split('\n')) {
+        try {
+            changed = codexReading(JSON.parse(line.slice(line.indexOf('{'))), since, limits) || changed;
+        } catch {
+        }
+    }
+    if (changed)
+        usage.codex.limits = limits;
+    return changed;
+}
+
 export const ai = {off: ['cursor']};
 const aiIds = () => Object.keys(PROVIDERS).filter(k => !ai.off.includes(k));
 
@@ -284,7 +344,8 @@ export async function checkReached(minutes) {
 async function readUsage(on) {
     const asked = {antigravity: on.includes('antigravity') && antigravity(), cursor: on.includes('cursor') && cursorUsage()};
     const out = JSON.parse(await exec(['gjs', '-m', `${here}/usage.js`,
-        JSON.stringify(Object.fromEntries(Object.entries(PLACES).filter(([k]) => on.includes(k))))], {timeout: 60}));
+        JSON.stringify({...Object.fromEntries(Object.entries(PLACES).filter(([k]) => on.includes(k))),
+            codexSince: (accounts.codex?.since ?? 0) * 1000})], {timeout: 60}));
     for (const [k, a] of Object.entries(asked).filter(([, x]) => x)) {
         await a.busy;
         out[k] = {limits: a.limits, error: a.error};
@@ -294,7 +355,7 @@ async function readUsage(on) {
 const limitsPath = GLib.build_filenamev([GLib.get_user_data_dir(), 'ledge', 'claude-limits.json']);
 
 export type Limit = {title: string, used: number, resets: number | null, saved?: number};
-export function planLimits(usage, now = Date.now() / 1000, path = limitsPath, hit = reached): Record<string, Limit[]> {
+export function planLimits(usage, now = Date.now() / 1000, path = limitsPath, hit = reached, who = accounts): Record<string, Limit[]> {
     const make = (title, w, saved?): Limit | null => {
         if (!Number.isFinite(w?.used))
             return null;
@@ -306,11 +367,16 @@ export function planLimits(usage, now = Date.now() / 1000, path = limitsPath, hi
         c = JSON.parse(readText(path));
     } catch {
     }
+    const claudeSince = who.claude?.since ?? 0, codexSince = (who.codex?.since ?? 0) * 1000;
+    if (c.account && who.claude?.account && c.account !== who.claude.account)
+        c = {};
     const win = (w, type) => {
-        const r = hit[type], stale = r && r.resets > now && !(w?.resets_at > r.resets + 60);
+        if (w && (w.at ?? c.saved ?? 0) < claudeSince)
+            w = null;
+        const r = hit[type], stale = r && r.resets > now && r.time >= claudeSince && !(w?.resets_at > r.resets + 60);
         return stale ? {used: 100, resets: r.resets} : w && {used: w.used_percentage, resets: w.resets_at};
     };
-    const codex = usage?.codex?.limits;
+    const codex: Record<string, any> = Object.fromEntries(Object.entries(usage?.codex?.limits ?? {}).filter(([, l]: [string, any]) => l.time >= codexSince));
     return {
         claude: [make('5 hours', win(c.five_hour, 'five_hour'), c.saved), make('Week', win(c.seven_day, 'seven_day'), c.saved)].filter(l => l !== null),
         codex: [make('5 hours', codex?.[300], codex?.[300]?.time / 1000),

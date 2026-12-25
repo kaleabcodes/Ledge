@@ -51,7 +51,7 @@ Release: bump `VERSION`, commit, then push tag `v$(cat VERSION)`. `.github/workf
 - The island watches that folder (`config.watch`) and reloads through `tab.onReload`.
 - `state.json` holds the island's own state: edge, position and pins.
 - `data/` holds the clipboard history and the warnings already shown.
-- Claude's limit percentages reach the app as `$XDG_DATA_HOME/ledge/claude-limits.json`. `claude-statusline.sh` writes that file, and `system.ts` installs the script into Claude Code's `statusLine` setting, with a backup and restore.
+- Claude's limit percentages reach the app as `$XDG_DATA_HOME/ledge/claude-limits.json`. `claude-statusline.sh` writes that file, and `system.ts` installs the script into Claude Code's `statusLine` setting, with a backup and restore. The script merges instead of overwriting: per window it keeps the reading whose session transcript changed last, so an idle session can't bring back an older figure, and it tags the file with a short hash of the signed-in account. Codex limits come only from the `codex` bucket (`limits.ts`). `cards.ts` `checkAccounts()` notices account switches (through `jq`, never reading tokens) and hides readings from before the switch.
 
 **Drawing is separate from windows.**
 - `src/draw.ts` is pure layout plus Cairo. All geometry is computed for the right edge in a W×H space, then mirrored for the left edge or turned a quarter for the top (`toWindow`).

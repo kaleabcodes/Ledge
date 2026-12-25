@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
-import {CARDS, addSamples, paceWarnings, runsOut, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, focusToday, startTimer, stopTimer, timer, timerLive} from '../src/cards.js';
+import {CARDS, freshCodex, addSamples, paceWarnings, runsOut, ai, aiUsage, aiHome, aiLive, aiRows, untilText, glance, parseAgy, parseCursor, tokenValid, planLimits, readReached, focusToday, startTimer, stopTimer, timer, timerLive} from '../src/cards.js';
 import {describe, isDatabase, listenerUrl, listOwners, parseSockets, publishedPorts} from '../src/ports.js';
 import {loadConfig, saveConfig} from '../src/config.js';
 import {describe as sky, forecastUrl, iconPath, knownPlace, readForecast, zoneCity} from '../src/weather.js';
@@ -42,6 +42,19 @@ check('timer stops', timerLive() === null);
     stopTimer();
     check('stopping again does not count twice', focusToday() === 15 && asked.length === 2);
     timer.onFocus = () => false;
+}
+{
+    const sessions = `${GLib.getenv('CODEX_HOME') ?? `${GLib.get_home_dir()}/.codex`}/sessions/2026/12/25`;
+    GLib.mkdir_with_parents(sessions, 0o700);
+    const line = (minutes, used, id = 'codex') => JSON.stringify({timestamp: new Date().toISOString(),
+        payload: {type: 'token_count', rate_limits: {limit_id: id, primary: {window_minutes: minutes, used_percent: used, resets_at: 9e9}}}});
+    GLib.file_set_contents(`${sessions}/s.jsonl`, [line(300, 41), line(300, 7, 'codex_other')].join('\n') + '\n');
+    const offBefore = ai.off;
+    ai.off = [];
+    const usage = {codex: {limits: {300: {time: 0, used: 20, resets: 9e9}}}};
+    check('new Codex limits show within 30 seconds, from the main bucket only', await freshCodex(usage) && usage.codex.limits[300].used === 41);
+    check('nothing new means no refresh', !(await freshCodex(usage)));
+    ai.off = offBefore;
 }
 if (canQuiet && GLib.getenv('GSETTINGS_BACKEND') === 'memory') {
     const banners = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});

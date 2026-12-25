@@ -94,7 +94,7 @@ Ledge has no account, analytics or telemetry, and it reads everything from your 
 - **Updates**, when you click Check in Settings → About: Ledge asks GitHub for the latest version, and downloads it from GitHub only if you click Update.
 - **Cursor**, once you turn it on: your Cursor login token goes to Cursor's server, at most every 15 minutes, and is never saved.
 
-AI usage is counted from local logs; Ledge reads token counts and limits, never your prompts. Clipboard history skips copies that password managers mark as secret.
+AI usage is counted from local logs; Ledge reads token counts and limits, never your prompts. To notice when you switch Claude or Codex accounts, it keeps a short hash of the account id on your computer, never the id, your email or any token. Clipboard history skips copies that password managers mark as secret.
 
 ## Development
 

@@ -1,5 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import {codexReading} from './limits.js';
+import type {CodexReading} from './limits.js';
 
 const DAYS = 7;
 const now = GLib.DateTime.new_now_local();
@@ -45,19 +47,16 @@ function claude(dir) {
     return {days: perDay(messages.values())};
 }
 
+const args = JSON.parse(ARGV[0]);
+
 function codex(dir) {
     const entries = new Map(), previous = new Map();
-    const limits: Record<number, {time: number, used: number, resets: number | null}> = {};
+    const limits: Record<number, CodexReading> = {};
     scan(dir, '"token_count"', (d, file) => {
         const p = d.payload, time = Date.parse(d.timestamp);
         if (p?.type !== 'token_count')
             return;
-        for (const window of [p.rate_limits?.primary, p.rate_limits?.secondary]) {
-            const minutes = window?.window_minutes;
-            if ((minutes === 300 || minutes === 10080) && Number.isFinite(window.used_percent) &&
-                time > (limits[minutes]?.time ?? 0))
-                limits[minutes] = {time, used: window.used_percent, resets: window.resets_at ?? null};
-        }
+        codexReading(d, args.codexSince ?? 0, limits);
         const u = p.info?.last_token_usage, total = p.info?.total_token_usage?.total_tokens;
         if (!u || previous.get(file) === total)
             return;
@@ -86,7 +85,7 @@ const copilot = path => database(path, `select cast(strftime('%s', created_at) a
 
 const out = {};
 for (const [name, read] of Object.entries({claude, codex, opencode, copilot})) {
-    const path = JSON.parse(ARGV[0])[name];
+    const path = args[name];
     if (!path || !GLib.file_test(path, GLib.FileTest.EXISTS))
         continue;
     try {

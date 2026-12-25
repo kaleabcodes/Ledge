@@ -19,7 +19,7 @@ if (!layerWorks()) {
 const {EdgeTab} = await import('./tab.js');
 const {island, notify, runAction} = await import('./actions.js');
 const {Card} = await import('./card.js');
-const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, checkReached, limitsPath, timer, timerLive, trackLimits} = await import('./cards.js');
+const {CARDS, ai, checkServers, aiHome, aiLive, aiRows, announceLimits, aiUsage, accountFiles, checkAccounts, checkReached, freshCodex, limitsPath, timer, timerLive, trackLimits} = await import('./cards.js');
 const {addTray} = await import('./tray.js');
 const {ClipboardHistory} = await import('./clipboard.js');
 const {Panel} = await import('./panel.js');
@@ -39,6 +39,7 @@ const app = new Gtk.Application({
 });
 let tab!: InstanceType<typeof EdgeTab>;
 let card: InstanceType<typeof Card> | null = null, serverDown = false, limitsMonitor: Gio.FileMonitor | null = null, tray: any = null;
+const accountMonitors: Gio.FileMonitor[] = [];
 
 function run(action, startTab: string | null = null) {
     if (!Object.hasOwn(CARDS, action.type)) {
@@ -271,8 +272,35 @@ app.connect('command-line', (_a, cmd) => {
                 limitsChanged();
         }).catch(logError);
         reachedNow(7 * 1440);
+        const codexNow = () => freshCodex(usage).then(changed => {
+            if (changed)
+                limitsChanged();
+        }).catch(logError);
+        const accountsNow = () => checkAccounts().then(changed => {
+            if (!changed.length)
+                return;
+            limitsChanged();
+            if (changed.includes('codex'))
+                codexNow();
+        }).catch(logError);
+        accountsNow();
+        let accountWait = 0;
+        for (const file of Object.values(accountFiles())) {
+            const monitor = Gio.File.new_for_path(file).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+            monitor.connect('changed', () => {
+                if (accountWait)
+                    GLib.source_remove(accountWait);
+                accountWait = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 800, () => {
+                    accountWait = 0;
+                    accountsNow();
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+            accountMonitors.push(monitor);
+        }
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
             reachedNow(5);
+            codexNow();
             checkLimits();
             return GLib.SOURCE_CONTINUE;
         });
